@@ -18,7 +18,7 @@ export default function Security({ email, mfa, aal, factorId, reset, next }: { e
 
   return (
     <div className="box wide">
-      <h1>Security and account</h1>
+      <h1>Account security</h1>
       <p className="lede">{email}</p>
       {err && <p className="err" role="alert">{err}</p>}
       {msg && <p className="okmsg" role="status">{msg}</p>}

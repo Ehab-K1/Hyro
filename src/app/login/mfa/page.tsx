@@ -7,7 +7,7 @@ export default async function Mfa({ searchParams }: { searchParams: Promise<Reco
     <main className="gate"><div className="box">
       <Brand />
       <h1>Enter your code</h1>
-      <p className="lede">Open your authenticator app and type the 6-digit code for Hyro.</p>
+      <p className="lede">Enter the six digits shown for Hyro in your authenticator app.</p>
       {q.error && <p className="err" role="alert">That code didn’t work. Use the newest one.</p>}
       <form method="post" action="/auth/mfa/verify">
         <input type="hidden" name="next" value={next} />

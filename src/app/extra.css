@@ -2,7 +2,7 @@
 .gate{min-height:100vh;display:grid;place-items:center;padding:28px 16px;background:var(--panel)}
 .gate .box{width:100%;max-width:440px;background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:28px 26px;box-shadow:0 1px 2px rgb(0 0 0/.04),0 12px 32px -18px rgb(0 0 0/.18)}
 .gate .box.wide{max-width:760px}
-.gate h1{font:700 26px/1.15 "Inter Tight",Inter,system-ui,sans-serif;letter-spacing:-.02em;margin:14px 0 6px}
+.gate h1{font:700 26px/1.15 Manrope,DM,system-ui,sans-serif;letter-spacing:-.02em;margin:14px 0 6px}
 .gate .lede{color:var(--mute);margin:0 0 18px}
 .gate form{display:grid;gap:12px;margin:0}
 .gate label{font-weight:600;font-size:14px}
@@ -11,13 +11,53 @@
 .gate .or::before,.gate .or::after{content:"";flex:1;border-top:1px solid var(--line)}
 .gate .err{background:var(--accbg);color:var(--ink);border-radius:10px;padding:10px 12px;font-size:14px}
 .gate .okmsg{background:var(--okbg);border-radius:10px;padding:10px 12px;font-size:14px}
-.gate .fine{font-size:12.5px;color:var(--faint);margin-top:16px}
+.gate .fine{font-size:13px;color:var(--faint);margin-top:16px}
 .gate details summary{cursor:pointer;color:var(--mute);font-size:14px}
 .ob-steps{display:flex;gap:6px;margin:0 0 18px}.ob-steps i{flex:1;height:4px;border-radius:4px;background:var(--line)}.ob-steps i.on{background:var(--acc)}
 .ob-card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0;background:var(--bg)}
 .ob-card .row{display:flex;gap:8px;align-items:center}
 .ob-list textarea{min-height:88px}
-.legal{max-width:760px;margin:0 auto;padding:40px 20px 80px}.legal h1{font:700 30px/1.15 "Inter Tight",Inter,sans-serif}.legal h2{font-size:19px;margin-top:28px}
+.legal{max-width:760px;margin:0 auto;padding:40px 20px 80px}.legal h1{font:700 30px/1.15 Manrope,DM,sans-serif}.legal h2{font-size:19px;margin-top:28px}
 .legal .draft{background:var(--warnbg,#fff4d6);border-radius:10px;padding:10px 14px;font-size:14px}
 @media(max-width:560px){.gate .row2{grid-template-columns:1fr}.gate .box{padding:22px 18px}}
 .legal table{border-collapse:collapse;width:100%;margin:12px 0}.legal th,.legal td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;font-size:14.5px}
+
+.gate{padding:clamp(18px,5vw,64px) 16px;background:var(--accbg)}
+.gate .box{box-shadow:none;border:0;padding:clamp(24px,4vw,40px);border-radius:26px;max-width:480px}
+.gate .box.wide{max-width:760px}
+.gate .brand,.legal .brand{cursor:default;width:fit-content}
+.gate .box>.brand{margin-bottom:36px}
+.gate h1,.legal h1{font:780 clamp(28px,3vw,36px)/1.16 Manrope,sans-serif;letter-spacing:-.045em;margin:0 0 10px}
+.gate .lede{margin-bottom:26px}
+.gate .or{margin:20px 0}
+.gate .fine,.gate .hint{font-size:14px;line-height:1.55;color:var(--mute)}
+.gate .fine a,.legal a,.gate a:not(.btn){text-underline-offset:3px;font-weight:650;color:var(--acc)}
+.gate .field{margin-top:20px}
+.gate .field>.lab{font-size:15px}
+.gate .chip{white-space:normal;text-align:left;font-size:14px;padding:9px 15px}
+.gate .chip[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.gate .box.wide h3{margin-top:26px;border-top:1px solid var(--line);padding-top:20px;font-size:20px}
+.gate .ob-card{border-radius:16px;background:var(--panel);padding:16px}
+.gate .ob-list .ob-card .row{flex-wrap:wrap}
+.gate .cta{margin-top:28px}
+.gate .ob-steps{margin-bottom:28px}
+.ob-steps i{height:6px;border-radius:6px}
+.ob-steps i.on{background:var(--acc)}
+.gate .btn:focus-within:has(input[type=file]){outline:3px solid var(--acc);outline-offset:4px}
+.gate .btn:has(input[type=file]){position:relative}
+.gate input[autocomplete=one-time-code]{min-height:60px}
+.gate .err{background:var(--badbg);color:var(--bad)}
+.gate .okmsg{color:var(--ok)}
+.legal{padding-top:32px;font-size:17px;line-height:1.7}
+.legal .brand{cursor:pointer}
+.legal article{margin-top:30px;padding-top:30px;border-top:1px solid var(--line)}
+.legal h2{font-size:23px;margin-top:32px}
+.legal table{display:block;overflow:auto}
+@media(max-width:560px){
+ .gate{align-content:start;padding:18px 12px}
+ .gate .box{padding:24px 18px;border-radius:20px}
+ .gate .box>.brand{margin-bottom:28px}
+ .gate .two{gap:0}
+ .gate .btn{font-size:14px;padding-inline:12px}
+ .gate .ob-card .row{flex-wrap:wrap}
+}
