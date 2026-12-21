@@ -29,7 +29,9 @@ chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
 bolt:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',check:'<path d="m4 12 5 5L20 6"/>',send:'<path d="M3 11 21 3l-8 18-2-8z"/>',
 doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 alert:'<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4-6.5 8-6.5s7 2 8 6.5"/>',
-spark:'<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+form:'<path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/>',
+arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
+target:'<path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/><circle cx="12" cy="12" r="3"/>',
 ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
 down:'<path d="M12 4v12M6 11l6 6 6-6M4 20h16"/>',img:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>'};
 const ico=(k,cls='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="${cls}" aria-hidden="true">${I[k]||''}</svg>`;
@@ -44,7 +46,7 @@ const FAMILY={sdr:'Sales development',ae:'Account executive',cs:'Onboarding and 
 const CSTAT=['To send','Next batch','Request sent','Connected','Messaged','Replied','Referral asked','Referred','Not now','No reply'];
 
 /* ---------- state ---------- */
-const S={profile:null,settings:null,jobs:new Map(),contacts:new Map(),activity:[],feedback:[],runs:[],reviews:[],approvals:[],meta:{},ready:false,err:'',view:'home',sel:null,tab:'overview',pipe:'board',q:'',run:{},runAt:{},lastStage:{},img:{},usage:{}};
+const S={profile:null,settings:null,jobs:new Map(),contacts:new Map(),activity:[],feedback:[],runs:[],reviews:[],approvals:[],meta:{},ready:false,err:'',view:'home',sel:null,tab:'overview',pipe:matchMedia('(max-width: 700px)').matches?'list':'board',q:'',run:{},runAt:{},lastStage:{},img:{},usage:{}};
 let db=null,installPrompt=null;
 const api=(p,b,m)=>window.hyroApi(p,b,m);
 const prefs=()=>S.profile?.prefs||{};
@@ -76,12 +78,13 @@ async function saveSettings(patch){try{if(S.settings)await db.doc('settings/main
 async function flushUsage(){if(!Object.keys(S.usage).length)return;const add=S.usage;S.usage={};try{await api('usage',{counts:add})}catch(e){}}
 
 let rt;const schedule=()=>{clearTimeout(rt);rt=setTimeout(render,40)};
+const arrivals=new Set();
 function listen(){
   const doc=(p,f)=>db.doc(p).onSnapshot(s=>{f(s.exists?s.data():null);S.loaded[p]=1;check();schedule()},e=>{S.err=e?.message||String(e);schedule()});
   const col=(p,f)=>db.collection(p).onSnapshot(q=>{f(q.docs.map(d=>({...d.data(),id:d.data().id||d.id})));S.loaded[p]=1;check();schedule()},e=>{S.err=e?.message||String(e);schedule()});
   S.loaded={};
   doc('profile/main',d=>S.profile=d);doc('settings/main',d=>S.settings=d);
-  col('jobs',a=>{S.jobs=new Map(a.map(x=>[x.id,x]))});col('contacts',a=>{S.contacts=new Map(a.map(x=>[x.id,x]))});
+  col('jobs',a=>{if(S.ready)for(const j of a)if(!S.jobs.has(j.id)&&RADAR.includes(j.stage))arrivals.add(j.id);S.jobs=new Map(a.map(x=>[x.id,x]))});col('contacts',a=>{S.contacts=new Map(a.map(x=>[x.id,x]))});
   col('activity',a=>{S.activity=a.sort((x,y)=>String(y.at).localeCompare(String(x.at))).slice(0,80)});
   col('feedback',a=>{S.feedback=a.sort((x,y)=>String(y.at).localeCompare(String(x.at)))});
   col('runs',a=>{S.runs=a.sort((x,y)=>String(y.at).localeCompare(String(x.at)))});
@@ -98,15 +101,38 @@ function check(){if(['profile/main','settings/main','jobs','contacts','activity'
 const VIEWS=[['home','Home','home','h'],['radar','Radar','radar','r'],['pipeline','Pipeline','pipe','p'],['network','Network','net','n'],['interviews','Interviews','talk','i'],['insights','Insights','chart','s']];
 function go(v){if(S.view===v)return;S.view=v;try{history.replaceState(null,'','#'+v)}catch(e){}render();window.scrollTo(0,0);usage('view_'+v)}
 function renderNav(){
-  const q=queue().length,toSend=[...S.contacts.values()].filter(c=>c.status==='To send').length,radar=jobs().filter(j=>RADAR.includes(j.stage)).length,iv=jobs().filter(j=>INTV.includes(j.stage)).length;
-  const badge={home:q,radar,network:toSend,interviews:iv};
-  $('#nav').innerHTML=VIEWS.map(([k,l,ic,key])=>`<button class="nav" data-go="${k}" ${S.view===k?'aria-current="page"':''}>${ico(ic)}<span>${l}</span>${badge[k]?`<span class="${k==='home'?'badge':'n'}">${badge[k]}</span>`:`<span class="n kbd">G ${key.toUpperCase()}</span>`}</button>`).join('');
+  $('#nav').innerHTML=VIEWS.map(([k,l,ic,key])=>`<button class="nav" data-go="${k}" title="G ${key.toUpperCase()}" ${S.view===k?'aria-current="page"':''}>${ico(ic)}${l}</button>`).join('');
   $('#mob').innerHTML=VIEWS.map(([k,l,ic])=>`<button data-go="${k}" ${S.view===k?'aria-current="page"':''}>${ico(ic)}${l}</button>`).join('');
-  const st=S.settings||{},paused=!!st.paused,mode=st.mode||'assisted',auto=(st.automations||[]);
-  const running=auto.filter(a=>a.status==='running'||a.status==='completed').length;
-  $('#pilot').innerHTML=`<div class="row"><b>Autopilot</b><button class="switch" role="switch" aria-checked="${!paused}" aria-label="Autopilot on or paused" data-act="pause"></button></div>
-  <p><span class="dot ${paused?'off':running?'on':'warn'}"></span> ${paused?'Paused. Nothing runs in the background.':esc({manual:'Manual',assisted:'Assisted',autopilot:'Autopilot'}[mode]||'Assisted')+' mode · '+(running?running+' automation'+(running>1?'s':'')+' active':'background runs not set up yet')}</p>
-  <p><button class="btn sm ghost" style="padding:4px 0" data-act="settings">Settings and health →</button></p>`;
+  const st=S.settings||{};
+  const initials=(S.profile?.fullName||S.profile?.name||'').trim().split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase();
+  $('#pilot').innerHTML=`<button class="account" data-act="settings" aria-label="Settings and health" title="Settings and health">${esc(initials)||ico('user')}</button>`;
+}
+
+/* A day marker records elapsed time. Application counts only change with job state. */
+function routeMap(day){
+  const position=Math.min(29,Math.max(0,day-1))/29;
+  return `<svg class="routeMap" viewBox="0 0 380 165" aria-hidden="true">
+    <path d="M0 151Q78 35 179 107T380 50V165H0" fill="var(--hill)"/>
+    <path d="M0 158Q111 150 202 81T380 64V165H0" fill="var(--ridge)"/>
+    <path d="M0 157Q69 100 125 126T261 138T380 98V165H0" fill="var(--slope)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M34 154Q127 133 117 111C107 84 231 112 233 77S328 59 328 35" stroke="var(--bg)" stroke-width="10"/>
+      <path d="M34 154Q127 133 117 111C107 84 231 112 233 77S328 59 328 35" stroke="var(--acc)" stroke-width="2" stroke-dasharray="2 6"/>
+      <path class="trail" d="M34 154Q127 133 117 111C107 84 231 112 233 77S328 59 328 35" stroke="var(--acc)" stroke-width="4" pathLength="1" stroke-dasharray="${position} 1"/>
+    </g>
+    <path d="M328 35V6" stroke="var(--ink)" stroke-width="2"/><path d="M329 6v16l24-8z" fill="var(--marker)"/>
+    <circle r="8" stroke="var(--bg)" stroke-width="4" fill="var(--marker)"/>
+  </svg>`;
+}
+function companyMark(name){
+  return `<i class="companyMark" aria-hidden="true">${esc(Array.from(name||'?')[0].toUpperCase())}</i>`;
+}
+function compose(){
+  if(S.view!=='home')go('home');
+  const field=$('#qa');
+  if(!field)return;
+  field.closest('details').open=true;
+  field.focus();
 }
 
 /* ---------- shared pieces ---------- */
@@ -118,71 +144,89 @@ function jobCard(j,extra=''){const s=scoreOf(j);
 const empty=(t,b='')=>`<div class="empty"><p style="margin:0 0 4px;color:var(--ink);font-weight:600">${t}</p><p style="margin:0">${b}</p></div>`;
 
 /* ---------- home ---------- */
-function homeShell(){const h=new Date().getHours(),g=h<5?'Still up':h<12?'Good morning':h<17?'Good afternoon':'Good evening';
-  return `<section data-view="home"><div class="hello"><div><h1>${g}, ${esc(S.profile?.name||'there')}.</h1><p id="sub"></p></div><button class="btn dark" data-act="focus">${ico('bolt')} Focus mode <span class="kbd" style="color:inherit;opacity:.7">F</span></button></div>
-  <div class="add"><textarea id="qa" rows="2" placeholder="Paste a job link or description, drop a screenshot, type a company, or tell Hyro what to find…" aria-label="Add a job"></textarea>
+function homeShell(){const h=new Date().getHours(),g=h<5?'Good evening':h<12?'Good morning':h<17?'Good afternoon':'Good evening';
+  return `<section data-view="home"><div class="hello"><div><div class="eyebrow">${esc(new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}</div><h1>${g}, <span>${esc(S.profile?.name||'there')}.</span></h1><p id="sub" class="visuallyHidden"></p></div><button class="btn" data-act="focus">${ico('target')} Focus mode <span class="kbd" style="color:inherit;opacity:.7">F</span></button></div>
+  <details class="composer"><summary>Paste a posting or search for a role</summary><div class="add"><textarea id="qa" rows="2" placeholder="Paste a job link, drop a screenshot or describe a role…" aria-label="Add a job"></textarea>
   <div class="bar"><div class="chips" id="qachips"><span class="faint small">Try:</span><button class="chip" data-fill="https://">Job link</button><button class="chip" data-fill="Find ${esc(((prefs().families||[])[0]||'new').toLowerCase())} roles${S.profile?.city?' in '+esc(S.profile.city):''} posted this week">Find roles</button></div>
-  <span style="flex:1"></span><label class="btn ghost sm" title="Attach a screenshot of a posting">${ico('img')}<span id="imgn">Screenshot</span><input type="file" id="qaimg" accept="image/*" multiple hidden></label><button class="btn pri" data-act="process" id="qago">Process <span class="kbd" style="color:#fff;border-color:rgb(255 255 255/.4)">⌘↵</span></button></div></div>
-  <div id="dyn"></div></section>`}
+  <span style="flex:1"></span><label class="btn ghost sm" tabindex="0" role="button" title="Attach a screenshot of a posting">${ico('img')}<span id="imgn">Screenshot</span><input type="file" id="qaimg" accept="image/*" multiple hidden></label><button class="btn pri" data-act="process" id="qago">Process <span class="kbd" style="color:#fff;border-color:rgb(255 255 255/.4)">⌘↵</span></button></div></div>
+  </details><div id="dyn"></div></section>`}
 function homeDyn(){
   const J=jobs(),q=queue(),sent=J.filter(j=>SENT.includes(j.stage)),resp=J.filter(j=>RESP.includes(j.stage)),offers=J.filter(j=>['offer','accepted'].includes(j.stage));
   const toSend=[...S.contacts.values()].filter(c=>c.status==='To send'),verify=J.filter(j=>j.stage==='verify'),fresh=J.filter(j=>RADAR.includes(j.stage)).sort((a,b)=>(scoreOf(b)??0)-(scoreOf(a)??0));
   const due=J.filter(j=>j.nextDate&&j.nextDate<=addDays(today(),2)&&!CLOSED.includes(j.stage)&&!PREP.includes(j.stage)).sort((a,b)=>a.nextDate.localeCompare(b.nextDate));
   const mins=q.length*4+(toSend.length?3:0)+(S.profile?.onboarding?.done?0:3)+verify.length*2+(S.approvals||[]).reduce((a,p)=>a+Math.ceil((p.est_seconds||60)/60),0);
-  $('#sub').textContent=`Day ${mission()} of 30 · ${q.length} application${q.length===1?'':'s'} ready to submit · about ${mins} minutes of your time today`;
-  const subDays=new Set(J.filter(j=>j.appliedAt).map(j=>String(j.appliedAt).slice(0,10)));const st=S.settings?.missionStart||today();
-  const strip=Array.from({length:30},(_,i)=>{const d=addDays(st,i);return `<i class="${d===today()?'today':subDays.has(d)?'has':d<today()?'past':''}" title="Day ${i+1} · ${fmtDate(d)}"></i>`}).join('');
-  const rate=sent.length?Math.round(resp.length/sent.length*100)+'%':'–';
+  const ready=q.filter(j=>j.stage==='ready');
+  const reviews=q.filter(j=>j.stage==='review');
+  $('#sub').textContent=`${reviews.length} to review · ${ready.length} ready to submit · about ${mins} minutes`;
   const needs=[];
   (S.approvals||[]).slice(0,6).forEach(p=>needs.push([p.kind==='human_check'||p.kind==='missing_answer'?'w':'a',p.kind==='submit_application'?'send':p.kind==='missing_answer'?'user':'alert',p.title,[p.what_happened,p.est_seconds?'About '+Math.max(1,Math.round(p.est_seconds/60))+' min':''].filter(Boolean).join(' · '),'apv:'+p.id,'Open']));
   if(!S.profile?.onboarding?.done)needs.push(['a','user','Finish setting up Hyro','About 3 minutes: your resume, what you want, and the facts only you can confirm.','onboard','Start']);
-  if(q.length)needs.push(['a','send',`Submit ${Math.min(3,q.length)} application${q.length>1?'s':''} today`,`Top pick: ${q[0].company}, ${q[0].title}. Documents are built.`,'focus','Go']);
-  const rev=J.filter(j=>j.stage==='review');if(rev.length)needs.push(['a','check',`Approve ${rev.length} new package${rev.length>1?'s':''}`,'Resume, letter and answers are written. Approving queues them to submit; nothing is sent.','approveall','Review']);
+  if(ready.length)needs.push(['a','send',`${ready.length} ready to submit`,ready[0].company+' · '+ready[0].title,'open:'+ready[0].id,'Check application']);
   if(verify.length)needs.push(['w','alert',`Confirm ${verify.length} submission${verify.length>1?'s':''}`,'Hyro couldn\'t tell if these went through.','verify','Check']);
-  if(toSend.length)needs.push(['i','net',`Approve ${toSend.length} referral request${toSend.length>1?'s':''}`,`${[...new Set(toSend.map(c=>c.company))].slice(0,3).join(', ')}. Notes are written.`,'gonet','Review']);
+  if(toSend.length)needs.push(['i','net',`Review ${toSend.length} referral request${toSend.length>1?'s':''}`,`${[...new Set(toSend.map(c=>c.company))].slice(0,3).join(', ')}. Notes are written.`,'gonet','Review']);
   due.slice(0,3).forEach(j=>needs.push(['w','clock',`${j.company}: ${j.nextStep||'follow up'}`,`Due ${fmtDate(j.nextDate)}`,'open:'+j.id,'Open']));
   if(fresh.length)needs.push(['o','radar',`${fresh.length} new opportunit${fresh.length>1?'ies':'y'} on Radar`,`Best: ${fresh[0].company}, ${fresh[0].title}${scoreOf(fresh[0])!=null?' ('+scoreOf(fresh[0])+')':''}`,'goradar','See']);
   const did=S.activity.filter(a=>a.kind!=='you').slice(0,7);
   const next=(S.settings?.next||[]).slice(0,5);
-  $('#dyn').innerHTML=`<div class="grid">
-  <div class="card soft ready"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div class="big">${mission()}<small>/ 30 days</small></div><span class="tag acc">Mission</span></div>
-  <div class="days" aria-label="30-day mission">${strip}</div>
-  <div class="kpis"><div class="kpi"><b>${sent.length}</b><span>Submitted</span></div><div class="kpi"><b>${rate}</b><span>Response rate</span></div><div class="kpi"><b>${J.filter(j=>INTV.includes(j.stage)).length}</b><span>Interviews</span></div><div class="kpi"><b>${offers.length}</b><span>Offers</span></div></div>
-  <p class="small muted" style="margin:0">Goal: a career-aligned offer${floor()?' at '+kfmt(floor())+'+':''} by ${fmtDate(addDays(st,29))}. ${sent.length<5?'Submitting is what moves this number. Hyro handles the rest.':''}</p></div>
-  <div class="card"><h2>Needs you <span class="faint small" style="font-weight:400">${needs.length?needs.length+' item'+(needs.length>1?'s':''):''}</span></h2>${needs.length?needs.map(([c,ic,t,s,act,b])=>`<div class="strip"><div class="ic ${c}">${ico(ic)}</div><div class="t"><b>${esc(t)}</b><span>${esc(s)}</span></div><button class="btn sm" data-act="${esc(act)}">${b}</button></div>`).join(''):'<p class="muted">Nothing needs you right now. Hyro is on it.</p>'}</div></div>
-  <div class="grid"><div class="card"><h2>Hyro did</h2>${did.length?`<ul class="feed">${did.map(a=>`<li><time>${esc(ago(a.at))}</time><span>${esc(a.text)}</span></li>`).join('')}</ul>`:'<p class="muted small">Hyro\'s work shows up here: discovery runs, packages built, forms filled.</p>'}</div>
-  <div class="card"><h2>Next</h2>${next.length?`<ul class="feed">${next.map(n=>`<li><time>${esc(n.when||'')}</time><span>${esc(n.text)}</span></li>`).join('')}</ul>`:'<p class="muted small">No scheduled work yet.</p>'}</div></div>
-  ${fresh.length?`<div class="sec"><h2>New on Radar <button class="btn sm ghost" data-go="radar">All ${fresh.length} →</button></h2><div class="jobs">${fresh.slice(0,3).map(j=>jobCard(j)).join('')}</div></div>`:''}`;
+  const pending=S.approvals?.[0],job=pending&&S.jobs.get(pending.job_id);
+  const question=pending?.kind==='missing_answer'&&pending.payload?.questions?.[0]?.label;
+  const first=needs.shift()|| (reviews.length
+    ? ['a','doc','Review your application',reviews[0].company+' · '+reviews[0].title,'reviewdocs:'+reviews[0].id,'Review documents']
+    : ['a','radar',J.length?'You’re caught up.':'What would you like to do next?','Search by role or paste a posting.','findroles','Find roles']);
+  const action=question?'Answer question':pending?.kind==='submit_application'?'Review submission':first[5];
+  const feed=(rows)=>`<ul class="feed">${rows.map(([time,text])=>`<li><time>${esc(time)}</time><span>${esc(text)}</span></li>`).join('')}</ul>`;
+  $('#dyn').innerHTML=`<div class="brief">
+    <div><section class="decision">
+      <div class="eyebrow">${pending?'Needs you · About '+Math.max(1,Math.ceil((pending.est_seconds||60)/60))+' min':'Next step'}</div>
+      <h2>${esc(question||first[2])}</h2>
+      ${job?`<div class="identity">${companyMark(job.company)}<div><b>${esc(job.company)}</b><small>${esc(job.title)}</small></div></div>`:`<p>${esc(first[3])}</p>`}
+      <div class="cta"><button class="btn pri" data-act="${esc(first[4])}">${esc(action)} ${ico('arrow')}</button></div>
+    </section>
+    ${reviews.length?`<section class="sec"><h2>Ready for review <small>${reviews.length}</small></h2>
+      ${reviews.slice(0,4).map(j=>`<button class="reviewRow" data-open="${esc(j.id)}">${companyMark(j.company)}<span><b>${esc(j.company)}</b><small>${esc(j.title)}</small></span><strong>${scoreOf(j)!=null?scoreOf(j)+'/100':''}</strong>${ico('arrow')}</button>`).join('')}
+      <button class="btn ghost" data-act="approveall">Review all packages</button></section>`:''}
+    ${needs.length?`<section class="sec"><h2>Also waiting</h2>${needs.map(([c,ic,t,s,act,b])=>`<div class="strip"><div class="ic ${c}">${ico(ic)}</div><div class="t"><b>${esc(t)}</b><span>${esc(s)}</span></div><button class="btn sm" data-act="${esc(act)}">${b}</button></div>`).join('')}</section>`:''}
+    </div>
+    <aside><h2>Your 30-day search</h2><span class="muted">Day ${mission()}${mission()<=30?' of 30':''}</span>
+      ${routeMap(mission())}
+      <div class="figures">${[[sent.length-verify.length,'Submitted'],[J.filter(j=>INTV.includes(j.stage)).length,'Interviews'],[offers.length,'Offers']].map(([n,t])=>`<div><b>${n}</b>${t}</div>`).join('')}</div>
+      <section class="sec"><h2>While you were away</h2>${did.length?feed(did.map(a=>[ago(a.at),a.text])):'<p class="muted">New matches and finished drafts will appear here.</p>'}</section>
+      ${next.length?`<section class="sec"><h2>Coming up</h2>${feed(next.map(n=>[n.when,n.text]))}</section>`:''}
+      <div class="strip"><div class="t"><b>Background tasks</b><span>${S.settings?.paused?'Paused':S.settings?.mode==='autopilot'?'Autopilot mode':'You control submission'}</span></div><button class="switch" role="switch" aria-label="Background tasks" aria-checked="${!S.settings?.paused}" data-act="pause"></button></div>
+    </aside></div>
+    ${fresh.length?`<section class="sec"><h2>New on Radar <button class="btn sm ghost" data-go="radar">View ${fresh.length} roles →</button></h2><div class="jobs">${fresh.slice(0,3).map(j=>jobCard(j)).join('')}</div></section>`:''}`;
+  const trail=$('.trail'),point=trail.getPointAtLength(trail.getTotalLength()*Math.min(1,Math.max(0,(mission()-1)/29)));
+  $('.routeMap circle').setAttribute('transform',`translate(${point.x} ${point.y})`);
 }
 
 /* ---------- radar ---------- */
 function radarView(){const R=jobs().filter(j=>RADAR.includes(j.stage)).sort((a,b)=>(scoreOf(b)??-1)-(scoreOf(a)??-1));
-  const groups=[['Immediate priority (90+)',x=>x>=90],['Strong (80–89)',x=>x>=80&&x<90],['Strategic (70–79)',x=>x>=70&&x<80],['Selective (60–69)',x=>x>=60&&x<70],['Below 60',x=>x!=null&&x<60],['Not scored yet',x=>x==null]];
-  return `<section data-view="radar"><div class="hello"><div><h1>Radar</h1><p>Real openings Hyro found or you added, scored out of 100 against your profile. Prepare the ones worth your time; archive the rest.</p></div><button class="btn" data-act="findroles">${ico('radar')} Find roles now</button></div>
-  ${R.length?groups.map(([t,f])=>{const L=R.filter(j=>f(scoreOf(j)));return L.length?`<div class="sec"><h2>${t}<span class="faint small">${L.length}</span></h2><div class="jobs">${L.map(j=>jobCard(j,`<span style="display:flex;gap:6px"><button class="btn sm pri" data-act="prep:${esc(j.id)}">Prepare</button><button class="btn sm ghost" data-act="arch:${esc(j.id)}" title="Archive">✕</button></span>`)).join('')}</div></div>`:''}).join(''):empty('Radar is empty','Paste a job on Home, or press “Find roles now”. Scheduled discovery will fill this automatically once it is switched on.')}
+  const groups=[['Top matches · 90+',x=>x>=90],['Strong matches · 80–89',x=>x>=80&&x<90],['Worth a look · 70–79',x=>x>=70&&x<80],['Stretch roles · 60–69',x=>x>=60&&x<70],['Below 60',x=>x!=null&&x<60],['Not scored yet',x=>x==null]];
+  return `<section data-view="radar"><div class="hello"><div><h1>Radar</h1><p>Start with the closest matches. Preparing a draft won’t send it.</p></div><button class="btn" data-act="findroles">${ico('radar')} Find roles now</button></div>
+  ${R.length?groups.map(([t,f])=>{const L=R.filter(j=>f(scoreOf(j)));return L.length?`<div class="sec"><h2>${t}<span class="faint small">${L.length}</span></h2><div class="jobs">${L.map(j=>jobCard(j,`<span style="display:flex;gap:6px"><button class="btn sm pri" data-act="prep:${esc(j.id)}">Prepare</button><button class="btn sm ghost" data-act="arch:${esc(j.id)}" aria-label="Archive ${esc(j.title)}" title="Archive">×</button></span>`)).join('')}</div></div>`:''}).join(''):empty('Radar is empty','Find a role by title or add a job link above.')}
   <p class="small faint" style="margin-top:24px">Scores are Hyro's own prioritization, weighted: skills 25, experience 20, pay 15, direction 10, freshness 10, education 10, location 5, referral 5. They are not an employer's ATS score or a prediction of an interview.</p></section>`}
 
 /* ---------- pipeline ---------- */
-function pipeShell(){return `<section data-view="pipeline"><div class="hello"><div><h1>Pipeline</h1><p>Every application from package to offer. Statuses change only on evidence: your confirmations and Hyro's checks.</p></div></div>
+function pipeShell(){return `<section data-view="pipeline"><div class="hello"><div><h1>Pipeline</h1><p>See what’s in progress and what needs a follow-up.</p></div></div>
   <div class="toolbar"><input class="search" id="pq" placeholder="Search company, role, note…" value="${esc(S.q)}" aria-label="Search pipeline"><div class="chips"><button class="chip" aria-pressed="${S.pipe==='board'}" data-pipe="board">Board</button><button class="chip" aria-pressed="${S.pipe==='list'}" data-pipe="list">List</button></div><button class="btn sm" data-act="export">${ico('down')} Export CSV</button></div><div id="dyn"></div></section>`}
 function pipeDyn(){const q=S.q.toLowerCase();const L=jobs().filter(j=>!RADAR.includes(j.stage)).filter(j=>!q||[j.company,j.title,j.notes,j.location].join(' ').toLowerCase().includes(q));
-  if(!L.length){$('#dyn').innerHTML=empty('Nothing here yet','Prepared and submitted applications appear here.');return}
-  if(S.pipe==='board'){$('#dyn').innerHTML=`<div class="board">${BOARD.map(([t,st])=>{const C=L.filter(j=>st.includes(j.stage)).sort((a,b)=>priority(b)-priority(a));return `<div class="col"><h3>${t}<span>${C.length}</span></h3>${C.map(j=>`<div class="mini" data-open="${esc(j.id)}" tabindex="0"><b>${esc(j.company)}</b>${esc(j.title)}<div class="meta"><span>${scoreOf(j)!=null?'Score '+scoreOf(j):''}</span><span>${j.stage==='verify'?'<span class="tag warn">Verify</span>':j.nextDate?esc(fmtDate(j.nextDate)):''}</span></div></div>`).join('')}</div>`}).join('')}</div>`;return}
-  $('#dyn').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Score</th><th>Pay</th><th>Next step</th></tr></thead><tbody>${L.sort((a,b)=>priority(b)-priority(a)).map(j=>`<tr class="click" data-open="${esc(j.id)}"><td><b>${esc(j.company)}</b></td><td>${esc(j.title)}</td><td>${esc(STAGE[j.stage]||j.stage)}</td><td>${scoreOf(j)??''}</td><td>${esc(j.pay?.text||'')}</td><td>${esc(j.nextStep||'')}${j.nextDate?` <span class="faint">· ${esc(fmtDate(j.nextDate))}</span>`:''}</td></tr>`).join('')}</tbody></table></div>`}
+  if(!L.length){$('#dyn').innerHTML=q?empty('No matches','Try a shorter title or a company name.'):empty('Your first draft will land here','Choose a role on Radar to get started.')+'<button class="btn pri" data-go="radar">Browse Radar</button>';return}
+  if(S.pipe==='board'){$('#dyn').innerHTML=`<div class="board">${BOARD.map(([t,st])=>{const C=L.filter(j=>st.includes(j.stage)).sort((a,b)=>priority(b)-priority(a));return `<div class="col"><h3>${t}<span>${C.length}</span></h3>${C.map(j=>`<div class="mini" role="button" data-open="${esc(j.id)}" tabindex="0"><b>${esc(j.company)}</b>${esc(j.title)}<div class="meta"><span>${scoreOf(j)!=null?'Score '+scoreOf(j):''}</span><span>${j.stage==='verify'?'<span class="tag warn">Verify</span>':j.nextDate?esc(fmtDate(j.nextDate)):''}</span></div></div>`).join('')}</div>`}).join('')}</div>`;return}
+  $('#dyn').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Score</th><th>Pay</th><th>Next step</th></tr></thead><tbody>${L.sort((a,b)=>priority(b)-priority(a)).map(j=>`<tr class="click" data-open="${esc(j.id)}"><td><button class="rowLink" data-open="${esc(j.id)}">${esc(j.company)}</button></td><td>${esc(j.title)}</td><td>${esc(STAGE[j.stage]||j.stage)}</td><td>${scoreOf(j)??''}</td><td>${esc(j.pay?.text||'')}</td><td>${esc(j.nextStep||'')}${j.nextDate?` <span class="faint">· ${esc(fmtDate(j.nextDate))}</span>`:''}</td></tr>`).join('')}</tbody></table></div>`}
 
 /* ---------- network ---------- */
 function netView(){const C=[...S.contacts.values()].sort((a,b)=>CSTAT.indexOf(a.status)-CSTAT.indexOf(b.status)||String(a.company).localeCompare(b.company));
   const toSend=C.filter(c=>c.status==='To send');const by={};C.forEach(c=>(by[c.company]=by[c.company]||[]).push(c));
   const first=toSend.find(c=>/manager|lead|head|director/i.test(c.title||''))||toSend[0];
-  return `<section data-view="network"><div class="hello"><div><h1>Network</h1><p>People who can refer you, with every message already written. LinkedIn doesn't allow automated messages, so you send them: about 20 seconds each.</p></div>${toSend.length?`<button class="btn pri" data-act="approvebatch">${ico('send')} Send ${Math.min(toSend.length,15)} requests</button>`:''}</div>
+  return `<section data-view="network"><div class="hello"><div><h1>Network</h1><p>Pick a contact, copy the note and send it on LinkedIn.</p></div>${toSend.length?`<button class="btn pri" data-act="approvebatch">${ico('send')} Review requests (${Math.min(toSend.length,15)})</button>`:''}</div>
   ${first?`<div class="card soft" style="margin-bottom:18px"><span class="tag acc">Recommended first contact</span><h2 style="margin:10px 0 4px;font-size:22px">${esc(first.name)}</h2><p class="muted" style="margin:0">${esc(first.title||'')} · ${esc(first.company)}${first.why?' · '+esc(first.why):''}</p>${first.note?`<div class="note">${esc(first.note)}</div>`:''}<div class="cta" style="margin-top:6px">${safe(first.linkedin)?`<a class="btn sm" href="${esc(safe(first.linkedin))}" target="_blank" rel="noopener">${ico('ext')} Profile</a>`:''}${first.note?`<button class="btn sm" data-act="cnote:${esc(first.id)}">${ico('copy')} Copy note</button>`:''}<button class="btn sm" data-act="csent:${esc(first.id)}">Mark as contacted</button><button class="btn sm ghost" data-act="cskip:${esc(first.id)}">Skip</button></div></div>`:''}
-  <div class="note">LinkedIn's free plan allows only a few personal notes a month, so notes go to hiring managers and recruiters. Everyone else gets a plain request. Requests are spread out: under 20 a day, and not several people from one small team on the same day.</div>
-  ${C.length?Object.entries(by).map(([co,L])=>`<div class="sec"><h2>${esc(co)}<span class="faint small">${L.filter(c=>c.status==='To send').length} to send · ${L.length} people</span></h2><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>${L.map(c=>`<tr><td><b>${esc(c.name)}</b>${c.verified===false?' <span class="tag warn" title="Found by web search; check the profile before sending">check</span>':''}</td><td>${esc(c.title||'')}<div class="faint small">for ${esc(c.forRole||'')}</div></td><td><select class="inp" style="padding:5px 8px;font-size:14px;min-height:34px" data-cstat="${esc(c.id)}" aria-label="Status">${CSTAT.map(s=>`<option ${s===c.status?'selected':''}>${s}</option>`).join('')}</select></td><td class="small">${esc(c.why||'')}${c.note?`<div class="faint" style="margin-top:4px">“${esc(c.note)}”</div>`:''}</td><td><span style="display:flex;gap:4px;flex-wrap:wrap">${safe(c.linkedin)?`<a class="btn sm ghost" href="${esc(safe(c.linkedin))}" target="_blank" rel="noopener" title="Open profile">${ico('ext')}</a>`:''}${c.note?`<button class="btn sm ghost" data-act="cnote:${esc(c.id)}" title="Copy note">${ico('copy')}</button>`:''}<button class="btn sm ghost" data-act="cfollow:${esc(c.id)}" title="Follow up in 5 days">${ico('clock')}</button></span></td></tr>`).join('')}</tbody></table></div></div>`).join(''):empty('No contacts yet','Hyro finds 3+ people for every application it prepares.')}</section>`}
+  ${C.length?'<p class="small muted">Start with one person per team. Mark them as contacted after you send the note.</p>':''}
+  ${C.length?Object.entries(by).map(([co,L])=>`<div class="sec"><h2>${esc(co)}<span class="faint small">${L.filter(c=>c.status==='To send').length} to send · ${L.length} people</span></h2><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>${L.map(c=>`<tr><td><b>${esc(c.name)}</b>${c.verified===false?' <span class="tag warn" title="Found by web search; check the profile before sending">check</span>':''}</td><td>${esc(c.title||'')}<div class="faint small">for ${esc(c.forRole||'')}</div></td><td><select class="inp" style="padding:5px 8px;font-size:14px;min-height:34px" data-cstat="${esc(c.id)}" aria-label="Status">${CSTAT.map(s=>`<option ${s===c.status?'selected':''}>${s}</option>`).join('')}</select></td><td class="small">${esc(c.why||'')}${c.note?`<div class="faint" style="margin-top:4px">“${esc(c.note)}”</div>`:''}</td><td><span style="display:flex;gap:4px;flex-wrap:wrap">${safe(c.linkedin)?`<a class="btn sm ghost" href="${esc(safe(c.linkedin))}" target="_blank" rel="noopener" title="Open profile">${ico('ext')}</a>`:''}${c.note?`<button class="btn sm ghost" data-act="cnote:${esc(c.id)}" title="Copy note">${ico('copy')}</button>`:''}<button class="btn sm ghost" data-act="cfollow:${esc(c.id)}" title="Follow up in 5 days">${ico('clock')}</button></span></td></tr>`).join('')}</tbody></table></div></div>`).join(''):empty('No contacts yet','Prepare a role on Radar. Any contacts Hyro finds will appear here.')}</section>`}
 
 /* ---------- interviews ---------- */
 function ivView(){const L=jobs().filter(j=>INTV.includes(j.stage)||j.stage==='offer');
-  return `<section data-view="interviews"><div class="hello"><div><h1>Interviews</h1><p>Prep packs, likely questions, your STAR stories and thank-you notes for every confirmed interview.</p></div></div>
-  ${L.length?`<div class="jobs">${L.map(j=>jobCard(j,`<button class="btn sm pri" data-act="prepack:${esc(j.id)}">${j.prep?'Open prep':'Build prep pack'}</button>`)).join('')}</div>`:empty('No interviews yet','When a recruiter replies or you log an interview, Hyro builds the prep pack here. Want practice now?')+`<div class="cta" style="justify-content:center"><button class="btn" data-act="practice">${ico('talk')} Practise on your top application</button></div>`}</section>`}
+  return `<section data-view="interviews"><div class="hello"><div><h1>Interviews</h1><p>Pick a role to practise likely questions and plan what to ask.</p></div></div>
+  ${L.length?`<div class="jobs">${L.map(j=>jobCard(j,`<button class="btn sm pri" data-act="prepack:${esc(j.id)}">${j.prep?'Open prep':'Build prep pack'}</button>`)).join('')}</div>`:empty('No interviews yet','Change a role’s status in Pipeline when an interview lands.')+`<div class="cta" style="justify-content:center"><button class="btn" data-act="practice">${ico('talk')} Practise on your top application</button></div>`}</section>`}
 
 /* ---------- insights ---------- */
 function insView(){const J=jobs();const built=J.filter(j=>!RADAR.includes(j.stage)),sent=J.filter(j=>SENT.includes(j.stage)),resp=J.filter(j=>RESP.includes(j.stage)),iv=J.filter(j=>['interviewing','final','offer','accepted'].includes(j.stage)),off=J.filter(j=>['offer','accepted'].includes(j.stage));
@@ -191,26 +235,67 @@ function insView(){const J=jobs();const built=J.filter(j=>!RADAR.includes(j.stag
   const tbl=(t,rows)=>`<div class="card"><h2>${t}</h2><div class="scroll"><table><thead><tr><th></th><th>Built</th><th>Sent</th><th>Replies</th></tr></thead><tbody>${rows.map(([g,v])=>`<tr><td>${esc(g)}</td><td>${v.n}</td><td>${v.s}</td><td>${v.r}</td></tr>`).join('')}</tbody></table></div></div>`;
   const lag=sent.filter(j=>j.appliedAt&&j.createdAt).map(j=>dayDiff(String(j.createdAt).slice(0,10),String(j.appliedAt).slice(0,10)));const avg=lag.length?Math.round(lag.reduce((a,b)=>a+b,0)/lag.length):null;
   const rv=S.reviews[0];const fb=S.feedback.slice(0,12);
-  return `<section data-view="insights"><div class="hello"><div><h1>${sent.length?`${resp.length} repl${resp.length===1?'y':'ies'} from ${sent.length} application${sent.length===1?'':'s'}`:'Insights start with your first submissions'}</h1><p>${avg!=null?`Packages wait ${avg} day${avg===1?'':'s'} on average before you submit. `:''}Patterns are flagged only once there are enough applications to trust them.</p></div></div>
-  <div class="card"><h2>Funnel</h2><div class="bars">${bar('Opportunities',J.length)}${bar('Packages built',built.length)}${bar('Submitted',sent.length)}${bar('Recruiter replies',resp.length)}${bar('Interviews',iv.length)}${bar('Offers',off.length)}</div></div>
+  if(!J.length&&!rv)return `<section data-view="insights"><div class="hello"><h1>Insights</h1></div>${empty('A blank slate','Add your first role to start tracking replies.')}<button class="btn pri" data-act="addjob">Add a job</button></section>`;
+  return `<section data-view="insights"><div class="hello"><div><h1>${sent.length?`${resp.length} repl${resp.length===1?'y':'ies'} from ${sent.length} application${sent.length===1?'':'s'}`:'Insights start with your first submissions'}</h1><p>${avg!=null?`Packages wait ${avg} day${avg===1?'':'s'} on average before you submit. `:''}Compare replies by role and source.</p></div></div>
+  <div class="card"><h2>Search progress</h2><div class="bars">${bar('Opportunities',J.length)}${bar('Packages built',built.length)}${bar('Submitted',sent.length)}${bar('Recruiter replies',resp.length)}${bar('Interviews',iv.length)}${bar('Offers',off.length)}</div></div>
   <div class="two" style="margin-top:14px">${tbl('By role family',grp(j=>FAMILY[j.family]||j.family))}${tbl('By source',grp(j=>j.source))}</div>
-  <div class="sec"><h2>Weekly strategic review</h2>${rv?`<div class="card"><p class="faint small" style="margin-top:0">${esc(fmtDate(rv.at))}</p>${['working','under','change','next'].map(k=>rv[k]?`<p><b>${{working:'Working',under:'Underperforming',change:'What should change',next:'What Hyro will do differently'}[k]}:</b> ${esc(rv[k])}</p>`:'').join('')}</div>`:`<div class="empty">The first review lands on ${esc(fmtDate(addDays(S.settings?.missionStart||today(),7)))}: what's working, what isn't, and what Hyro changes.</div>`}</div>
+  <div class="sec"><h2>This week’s review</h2>${rv?`<div class="card"><p class="faint small" style="margin-top:0">${esc(fmtDate(rv.at))}</p>${['working','under','change','next'].map(k=>rv[k]?`<p><b>${{working:'Working',under:'Underperforming',change:'What should change',next:'What Hyro will do differently'}[k]}:</b> ${esc(rv[k])}</p>`:'').join('')}</div>`:`<div class="empty">The first review lands on ${esc(fmtDate(addDays(S.settings?.missionStart||today(),7)))}: what's working, what isn't, and what Hyro changes.</div>`}</div>
   <div class="sec"><h2>You said → Hyro changed <button class="btn sm" data-act="feedback">Give feedback</button></h2>${fb.length?`<div class="scroll"><table class="stack"><thead><tr><th>When</th><th>You said</th><th>Status</th><th>What changed</th></tr></thead><tbody>${fb.map(f=>`<tr><td class="faint">${esc(fmtDate(f.at))}</td><td>${esc(f.text)}</td><td><span class="tag ${f.status==='done'?'ok':f.status==='planned'?'info':''}">${esc({new:'New',planned:'Planned',done:'Done',wont:'Not doing'}[f.status]||'New')}</span></td><td class="small">${esc(f.response||'')}</td></tr>`).join('')}</tbody></table></div>`:empty('No feedback yet','Hit Feedback any time. Every note is read at the start of each work session and the app is improved from it.')}</div></section>`}
 
 /* ---------- job drawer ---------- */
-function openJob(id,tab){S.sel=id;S.tab=tab||'overview';renderDrawer();$('#drawer').classList.add('on');$('#scrim').classList.add('on');$('#drawer').setAttribute('aria-hidden','false');usage('open_job')}
-function closeJob(){S.sel=null;$('#drawer').classList.remove('on');$('#scrim').classList.remove('on');$('#drawer').setAttribute('aria-hidden','true')}
+let drawerTrigger,modalTrigger;
+function syncLayers(){
+  const modal=$('#modal').classList.contains('on');
+  $('#drawer').inert=modal;
+  for(const el of [$('.app'),$('#mob')])el.inert=modal||!!S.sel;
+  document.body.classList.toggle('locked',modal||!!S.sel);
+}
+function restoreTrigger(el){
+  if(el?.isConnected&&!el.closest('[inert]'))el.focus({preventScroll:true});
+  else{
+    const key=el?.dataset.act?'act':el?.dataset.open?'open':null;
+    const target=key&&document.querySelector(`[data-${key}="${CSS.escape(el.dataset[key])}"]`);
+    (target||$('#drawer.on .x')||$('.brand')).focus({preventScroll:true});
+  }
+}
+function openJob(id,tab){
+  if(!S.sel)drawerTrigger=document.activeElement;
+  S.sel=id;S.tab=tab||'overview';renderDrawer();
+  $('#drawer').classList.add('on');$('#scrim').classList.add('on');
+  $('#drawer').setAttribute('aria-hidden','false');
+  syncLayers();$('#drawer .x')?.focus({preventScroll:true});usage('open_job')
+}
+function closeJob(){
+  if(!S.sel)return;
+  S.sel=null;$('#drawer').classList.remove('on');$('#scrim').classList.remove('on');
+  syncLayers();restoreTrigger(drawerTrigger);
+  $('#drawer').setAttribute('aria-hidden','true');
+}
+function progressLine(stage){
+  const active=stage==='review'?2:stage==='ready'?3:stage==='submitted'?4:-1;
+  if(active<0)return '';
+  return '<ol class="journey">'+['Matched','Prepared','Review','Submit'].map((label,i)=>
+    `<li ${i===active?'aria-current="step"':''}><i>${i<active?ico('check'):i+1}</i>${label}</li>`).join('')+'</ol>';
+}
 const STEPS=[['extract','Extract and verify the posting'],['evaluate','Evaluate your fit'],['keywords','Pull the keywords that matter'],['research','Research the company and find referral contacts'],['resume','Tailor your resume'],['letter','Write your cover letter'],['answers','Prepare screening answers'],['outreach','Write personalized outreach'],['queue','Queue it for your approval'],['track','Track it automatically']];
 function stepsHtml(j){const p=j.progress||{},done=p.done||[],cur=S.run[j.id]&&S.run[j.id]!=='queued'?S.run[j.id]:(p.running&&p.running!=='queued'?p.running:'');return `<ol class="steps">${STEPS.map(([k,l])=>{const c=done.includes(k)?'done':cur===k?'run':(p.error&&p.failed===k)?'err':'';return `<li class="${c}"><i>${c==='done'?'✓':''}</i>${l}</li>`}).join('')}</ol>${p.error?`<div class="note" style="border-color:var(--bad)">${esc(p.error)}</div>`:''}`}
 function renderDrawer(){const j=S.jobs.get(S.sel);const d=$('#drawer');if(!j){d.innerHTML='';return}
   if(d.contains(document.activeElement)&&document.activeElement.matches('input,textarea,select'))return;
   const s=scoreOf(j),busy=!!(S.run[j.id]||j.progress?.running);
-  const tabs=[['overview','Overview'],['docs','Documents'],['answers','Answers'],['people','People'],...(j.prep?[['prep','Interview prep']]:[]),['timeline','Timeline']];
+  const tabs=[['overview','Overview'],['docs','Documents'],['answers','Answers'],['people','Outreach'],...(j.prep?[['prep','Prep']]:[]),['timeline','Timeline']];
+  const previous=d.querySelector('.dbody');
+  const same=d.dataset.job===j.id&&d.dataset.tab===S.tab;
+  const offset=same?previous?.scrollTop:0;
+  const focused=d.contains(document.activeElement)?document.activeElement.dataset.act:null;
+  const completed=same?d.querySelectorAll('.steps .done').length:0;
+  d.dataset.job=j.id;d.dataset.tab=S.tab;
   let body='';
   if(busy||(j.progress&&!(j.progress.done||[]).includes('queue')&&j.progress.error)){body=`<h3 style="font-size:17px">${busy?'Hyro is working on this':'Paused partway'}</h3><p class="muted small">${busy?'Hyro works on the server. Each step saves as it finishes, so you can close this, even your phone, and come back.':'Progress is saved. Pick up where it stopped.'}</p>${stepsHtml(j)}${!busy?`<div class="cta"><button class="btn pri" data-act="resume:${esc(j.id)}">Continue</button></div>`:''}<hr style="border:0;border-top:1px solid var(--line);margin:22px 0">`}
   if(S.tab==='overview'){const sc=j.score?.parts;const why=j.score?.why||{};
-    body+=`${j.summary?`<p style="margin-top:0;font-size:16px">${esc(j.summary)}</p>`:''}
-    <div class="two">${j.angle?`<div class="card soft"><b>Your angle</b><p class="small" style="margin:6px 0 0">${esc(j.angle)}</p></div>`:''}${j.risk?`<div class="card soft"><b>Biggest risk</b><p class="small" style="margin:6px 0 0">${esc(j.risk)}</p></div>`:''}</div>
+    body+=`${progressLine(j.stage)}
+    ${s!=null?`<div class="fitPanel"><strong style="--fit:${Math.max(0,Math.min(100,s))}%"><span>${esc(s)}</span></strong><div><b>${s>=80?'Strong match':s>=60?'Worth a look':'Stretch role'}</b><br>Hyro fit score out of 100</div></div>`:''}
+    ${j.summary?`<h3>What you’d do</h3><p>${esc(j.summary)}</p>`:''}
+    <div class="two">${j.angle?`<div class="card soft"><b>Lead with this</b><p class="small" style="margin:6px 0 0">${esc(j.angle)}</p></div>`:''}${j.risk?`<div class="card soft"><b>Check before applying</b><p class="small" style="margin:6px 0 0">${esc(j.risk)}</p></div>`:''}</div>
     ${j.eligibility?.knockouts?.length?`<div class="sec"><h2 style="font-size:17px">Eligibility <span class="tag ${j.eligibility.status==='blocked'?'bad':j.eligibility.status==='check'?'warn':'ok'}">${j.eligibility.status==='blocked'?'Blocker':j.eligibility.status==='check'?'Check':'Clear'}</span></h2>${j.eligibility.knockouts.map(k=>`<div class="req"><i class="${k.severity==='blocker'?'gap':'transferable'}"></i><div>${esc(k.text)}</div></div>`).join('')}</div>`:''}
     <div class="sec"><h2 style="font-size:17px">Score ${s??'–'} / 100 <span class="faint small" style="font-weight:400">${sc?'Hyro\'s prioritization, not an ATS score':j.fit10?'From the earlier 1–10 assessment. Re-evaluate for a breakdown.':''}</span></h2>
     ${sc?`<div class="bars">${Object.keys(WEIGHTS).map(k=>`<div class="barrow" title="${esc(why[k]||'')}"><span>${WLABEL[k]}</span><div class="track"><div class="fill" style="width:${Math.round((sc[k]||0)/WEIGHTS[k]*100)}%;background:${(sc[k]||0)/WEIGHTS[k]<.5?'var(--warn)':'var(--ink)'}"></div></div><span class="v">${Math.round(sc[k]||0)}/${WEIGHTS[k]}</span></div>`).join('')}</div>${Object.keys(why).length?`<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Why these numbers</summary>${Object.entries(why).map(([k,v])=>`<p class="small" style="margin:6px 0"><b>${esc(WLABEL[k]||k)}:</b> ${esc(v)}</p>`).join('')}</details>`:''}`:`<button class="btn sm" data-act="evaluate:${esc(j.id)}" ${busy?'disabled':''}>Evaluate with Hyro</button>`}</div>
@@ -231,34 +316,72 @@ function renderDrawer(){const j=S.jobs.get(S.sel);const d=$('#drawer');if(!j){d.
   if(S.tab==='timeline'){const T=[...(j.timeline||[])].reverse();body+=T.length?`<ul class="feed">${T.map(t=>`<li><time>${esc(fmtDate(t.at))}</time><span>${esc(t.text)}</span></li>`).join('')}</ul>`:'<p class="muted">No events yet.</p>'}
   const st=j.stage;let foot='';
   if(RADAR.includes(st))foot=`<button class="btn pri" data-act="prep:${esc(j.id)}" ${busy?'disabled':''}>Prepare package</button><button class="btn" data-act="arch:${esc(j.id)}">Archive</button>`;
-  else if(st==='review')foot=`<button class="btn pri" data-act="approve:${esc(j.id)}">Approve package</button><button class="btn" data-act="tab:docs">Review documents</button>`;
-  else if(st==='ready')foot=`${safe(j.applyUrl||j.url)?`<a class="btn" href="${esc(safe(j.applyUrl||j.url))}" target="_blank" rel="noopener">${ico('ext')} Open posting</a>`:''}<button class="btn" data-act="fill:${esc(j.id)}">${ico('spark')} Fill with Hyro</button><button class="btn pri" data-act="submitted:${esc(j.id)}">${ico('check')} I submitted it</button>`;
+  else if(st==='review')foot=S.tab==='docs'
+    ?`<button class="btn pri" data-act="approve:${esc(j.id)}">Approve package</button><span class="small muted">This won’t submit it.</span>`
+    :`<button class="btn pri" data-act="tab:docs">Review documents ${ico('arrow')}</button><button class="btn ghost" data-act="approve:${esc(j.id)}">Approve package</button>`;
+  else if(st==='ready')foot=`${safe(j.applyUrl||j.url)?`<a class="btn" href="${esc(safe(j.applyUrl||j.url))}" target="_blank" rel="noopener">${ico('ext')} Open posting</a>`:''}<button class="btn" data-act="fill:${esc(j.id)}">${ico('form')} Fill with Hyro</button><button class="btn pri" data-act="submitted:${esc(j.id)}">${ico('check')} I submitted it</button>`;
   else if(st==='verify')foot=`<button class="btn pri" data-act="submitted:${esc(j.id)}">Confirm it went through</button>`;
-  foot+=`<span style="flex:1"></span><select class="inp" style="width:auto;min-height:40px;padding:6px 10px" data-stage="${esc(j.id)}" aria-label="Status">${STAGES.map(([k,l])=>`<option value="${k}" ${k===st?'selected':''}>${l}</option>`).join('')}</select>${!CLOSED.includes(st)&&!SENT.includes(st)?`<button class="btn ghost" data-act="snooze:${esc(j.id)}">Snooze</button>`:''}`;
+  foot+=`<span style="flex:1"></span><select class="inp" style="width:auto;min-height:44px;padding:6px 10px" data-stage="${esc(j.id)}" aria-label="Status">${STAGES.map(([k,l])=>`<option value="${k}" ${k===st?'selected':''}>${l}</option>`).join('')}</select>${!CLOSED.includes(st)&&!SENT.includes(st)?`<button class="btn ghost" data-act="snooze:${esc(j.id)}">Snooze</button>`:''}`;
   d.innerHTML=`<div class="dhead"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="co">${esc(j.company)}${safe(j.url)?` · <a href="${esc(safe(j.url))}" target="_blank" rel="noopener" class="faint">posting ↗</a>`:''}</div><h2>${esc(j.title)}</h2><div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${s!=null?`<span class="tag ${s>=80?'acc':''}">Score ${s}</span>`:''}${payTag(j)}<span class="tag">${esc(STAGE[st]||st)}</span>${j.family?`<span class="tag">${esc(FAMILY[j.family]||j.family)}</span>`:''}</div></div><button class="x" data-act="close" aria-label="Close">×</button></div>
-  <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button class="tab" role="tab" aria-selected="${S.tab===k}" data-act="tab:${k}">${l}</button>`).join('')}</div></div>
-  <div class="dbody">${body}</div><div class="dfoot">${foot}</div>`;
+  <div class="tabs" role="tablist" aria-label="Job sections">${tabs.map(([k,l])=>`<button class="tab" role="tab" id="section-${k}" aria-controls="jobPanel" tabindex="${S.tab===k?0:-1}" aria-selected="${S.tab===k}" data-act="tab:${k}">${l}</button>`).join('')}</div></div>
+  <div class="dbody" id="jobPanel" role="tabpanel" tabindex="0" aria-labelledby="section-${S.tab}">${body}</div><div class="dfoot">${foot}</div>`;
+  d.querySelector('.dbody').scrollTop=offset||0;
+  const tab=d.querySelector('[aria-selected=true]');
+  if(tab)d.querySelector('.tabs').scrollLeft=tab.offsetLeft-18;
+  if(focused){
+    const next=focused.startsWith('tab:')?tab:d.querySelector(`[data-act="${CSS.escape(focused)}"]`);
+    (next||tab)?.focus({preventScroll:true});
+  }
+  if(same)d.querySelectorAll('.steps .done i').forEach((icon,i)=>{if(i>=completed)icon.classList.add('earned')});
+
 }
 function resumeHtml(c){const r=c.resume,cd=c.candidate;return `<div class="paper"><div class="nm">${esc(String(cd.name).toUpperCase())}</div><div class="ct">${cd.contact.map(x=>esc(x.text)).join('  |  ')}</div><div class="hl">${esc(r.headline)}</div>${r.stats?.length?`<div class="st">${r.stats.map(([n,l])=>`<div><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join('')}</div>`:''}<h4>SUMMARY</h4><p>${esc(r.summary)}</p><h4>EXPERIENCE</h4>${r.roles.map(x=>`<div class="rl"><b>${esc(x.title)} | <span>${esc(x.org)}</span></b><em>${esc(x.dates)}</em></div>${x.desc?`<div style="color:#595959;font-style:italic">${esc(x.desc)}</div>`:''}<ul>${x.bullets.map(b=>`<li>${esc(b)}</li>`).join('')}</ul>`).join('')}${(r.projects||[]).length?`<h4>PROJECTS</h4>${r.projects.map(x=>`<div class="rl"><b>${esc(x.title)} | <span>${esc(x.org)}</span></b><em>${esc(x.dates||'')}</em></div><ul>${x.bullets.map(b=>`<li>${esc(b)}</li>`).join('')}</ul>`).join('')}`:''}<h4>EDUCATION</h4><div class="rl"><b>${esc(r.education.degree)} | <span>${esc(r.education.school)}</span></b><em>${esc(r.education.location||'')}</em></div><div style="color:#595959;font-style:italic">${esc(r.education.detail||'')}</div><h4>SKILLS</h4>${r.skills.map(([l,t])=>`<div><b>${esc(l)}:</b> ${esc(t)}</div>`).join('')}</div>`}
 function letterHtml(c){const l=c.letter,cd=c.candidate;if(!l)return'';return `<div class="paper"><div class="nm">${esc(String(cd.name).toUpperCase())}</div><div class="ct" style="border-bottom:1.5px solid #1f4e79;padding-bottom:8px">${cd.contact.map(x=>esc(x.text)).join('  |  ')}</div><p style="margin-top:16px">${esc(l.date)}</p><p>${(l.recipient||[]).map(esc).join('<br>')}</p><p><b>Re: ${esc(l.re)}</b></p><p>${esc(l.greeting)}</p>${l.hook?`<div class="hook"><b>${esc(l.hook[0])}</b> ${esc(l.hook[1]||'')}</div>`:''}${l.stats?.length?`<div class="st">${l.stats.map(([n,x])=>`<div><b>${esc(n)}</b><span>${esc(x)}</span></div>`).join('')}</div>`:''}${l.paragraphs.map(p=>`<p>${esc(p)}</p>`).join('')}<p>${esc(l.closing||'Sincerely,')}</p><p><b>${esc(cd.signature)}</b></p></div>`}
 
 /* ---------- focus mode ---------- */
 let fi=0;
-function focusView(){const q=queue();if(!q.length)return `<section data-view="focus" class="focus"><div class="hello"><h1>Inbox zero.</h1></div>${empty('Nothing waiting to submit','Paste a job on Home or prepare one from Radar.')}<div class="cta"><button class="btn" data-go="home">Back home</button></div></section>`;
-  if(fi>=q.length)fi=0;const j=q[fi],f=j.files||{};
-  return `<section data-view="focus" class="focus"><div style="display:flex;justify-content:space-between;align-items:center"><span class="count">${fi+1} of ${q.length} ready · one at a time</span><button class="btn sm ghost" data-go="home">Exit <span class="kbd">Esc</span></button></div>
-  <div class="card" style="padding:26px"><span class="tag ${j.stage==='review'?'warn':'acc'}">${j.stage==='review'?'Review, then submit':'Ready to submit'}</span><div class="muted" style="margin-top:16px;font-weight:500">${esc(j.company)}</div><h1>${esc(j.title)}</h1>
-  <div style="display:flex;gap:6px;flex-wrap:wrap">${scoreOf(j)!=null?`<span class="tag">Score ${scoreOf(j)}</span>`:''}${payTag(j)}${j.location?`<span class="tag">${esc(j.location)}</span>`:''}</div>
-  ${j.pay?.text?`<p style="margin:14px 0 0"><b>Pay:</b> ${esc(j.pay.text)}</p>`:''}${j.angle?`<p style="margin:8px 0 0"><b>Your angle:</b> ${esc(j.angle)}</p>`:''}${j.notes&&!j.angle?`<p class="muted" style="margin:10px 0 0">${esc(j.notes)}</p>`:''}${j.nextStep?`<div class="note"><b>How to submit:</b> ${esc(j.nextStep)}</div>`:''}
+function focusView(){
+  const q=queue();
+  if(!q.length)return `<section data-view="focus" class="focus"><h1>All caught up.</h1><p>Nothing left to review or submit.</p><div class="cta"><button class="btn pri" data-go="radar">Browse Radar</button><button class="btn" data-go="home">Back home</button></div></section>`;
+  if(fi>=q.length)fi=0;
+  const j=q[fi],f=j.files||{},review=j.stage==='review';
+  const id=esc(j.id),url=safe(j.applyUrl||j.url);
+  return `<section data-view="focus" class="focus">
+    <div class="focusTop"><span class="eyebrow">Focus mode</span><button class="btn ghost" data-go="home">Exit <span class="kbd">Esc</span></button></div>
+    <h1>One thing at a time.</h1>
+    <p class="muted">${review?'Check the documents before you approve them.':'Your documents are ready. Check the form before you send it.'}</p>
+    <div class="sheet" data-stack="${Math.min(2,q.length-fi-1)}">
+      <div class="meter"><i style="width:${100*(fi+1)/q.length}%"></i></div>
+      <div class="eyebrow">${fi+1} / ${q.length} · ${review?'Review':'Ready to submit'}</div>
+      <h2>${esc(j.title)}</h2>
+      <div class="identity">${companyMark(j.company)}<div><b>${esc(j.company)}</b><small>${esc([j.location,j.pay?.text,scoreOf(j)!=null?'Fit '+scoreOf(j)+'/100':''].filter(Boolean).join(' · '))}</small></div></div>
+      ${j.angle||j.notes?`<p>${esc(j.angle||j.notes)}</p>`:''}
+      ${j.nextStep?`<p class="muted">${esc(j.nextStep)}</p>`:''}
+      <div class="cta">${review?`<button class="btn pri" data-act="reviewdocs:${id}">Review documents ${ico('arrow')}</button>`:''}
+        ${url?`<a class="btn ${review?'ghost':'pri'}" href="${esc(url)}" target="_blank" rel="noopener">${ico('ext')} Open application</a>`:''}
+        <button class="btn ${review?'ghost':url?'':'pri'}" data-act="fill:${id}">${ico('form')} Fill with Hyro</button>
+      </div>
+      <details><summary>Documents and submission record</summary>
   <div class="cta">${safe(f.resumePdf)?`<a class="btn" href="${esc(safe(f.resumePdf))}" target="_blank" rel="noopener">${ico('doc')} Resume</a>`:j.content?`<button class="btn" data-act="docx:resume:${esc(j.id)}">${ico('down')} Resume</button>`:''}${safe(f.letterPdf)?`<a class="btn" href="${esc(safe(f.letterPdf))}" target="_blank" rel="noopener">${ico('doc')} Cover letter</a>`:j.content?`<button class="btn" data-act="docx:letter:${esc(j.id)}">${ico('down')} Cover letter</button>`:''}${j.answers?.length?`<button class="btn" data-act="cpall:${esc(j.id)}">${ico('copy')} Answers</button>`:''}<button class="btn ghost" data-open="${esc(j.id)}">Details</button></div>
-  <hr style="border:0;border-top:1px solid var(--line);margin:22px 0">
-  <div class="cta" style="margin:0">${safe(j.applyUrl||j.url)?`<a class="btn dark" href="${esc(safe(j.applyUrl||j.url))}" target="_blank" rel="noopener">${ico('ext')} 1. Open the application</a>`:''}<button class="btn" data-act="fill:${esc(j.id)}">${ico('spark')} Or let Hyro fill it</button><button class="btn pri" data-act="submitted:${esc(j.id)}">${ico('check')} 2. I submitted it</button></div>
-  <div class="cta"><button class="btn ghost sm" data-act="snooze:${esc(j.id)}">Snooze a day</button><button class="btn ghost sm" data-act="skip:${esc(j.id)}">Not for me</button><button class="btn ghost sm" data-act="fnext">Next one →</button></div></div>
-  <p class="small faint" style="text-align:center;margin-top:16px">Shortcuts: <span class="kbd">S</span> submitted · <span class="kbd">C</span> Hyro fills · <span class="kbd">→</span> next</p></section>`}
+      <button class="btn ghost" data-act="submitted:${id}">${ico('check')} I submitted it</button></details>
+    </div>
+    <div class="cta"><button class="btn ghost sm" data-act="snooze:${id}">Snooze a day</button><button class="btn ghost sm" data-act="skip:${id}">Not for me</button><button class="btn sm" data-act="fnext">Next ${ico('arrow')}</button></div>
+    <p class="small muted keys"><span class="kbd">S</span> Record submission · <span class="kbd">C</span> Fill · <span class="kbd">→</span> Next</p></section>`}
 
 /* ---------- modals ---------- */
-function openModal(html){$('#mbox').innerHTML=html;$('#modal').classList.add('on');setTimeout(()=>$('#mbox').querySelector('input,textarea,button')?.focus(),30)}
-function closeModal(){$('#modal').classList.remove('on');$('#mbox').innerHTML=''}
+function openModal(html){
+  const box=$('#mbox'),modal=$('#modal');
+  if(!modal.classList.contains('on'))modalTrigger=document.activeElement;
+  box.innerHTML=html;box.scrollTop=0;
+  modal.setAttribute('aria-label',box.querySelector('h2')?.textContent||'Hyro');
+  modal.classList.add('on');syncLayers();
+  box.focus({preventScroll:true});
+}
+function closeModal(){
+  if(!$('#modal').classList.contains('on'))return;
+  $('#modal').classList.remove('on');$('#mbox').innerHTML='';
+  syncLayers();restoreTrigger(modalTrigger);
+}
 function openOnboarding(){location.href='/onboarding'}
 
 function openSettings(){const st=S.settings||{},A=st.automations||[];const SC={planned:['Planned',''],configured:['Configured','info'],running:['Running','ok'],completed:['Completed','ok'],blocked:['Blocked','warn'],failed:['Failed','bad'],awaiting:['Awaiting your OK','warn']};
@@ -271,7 +394,7 @@ function openSettings(){const st=S.settings||{},A=st.automations||[];const SC={p
   <button class="btn" data-act="saveset">Save settings</button>
   <div class="sec"><h2 style="font-size:17px">Automation health</h2>${A.length?A.map(a=>{const [l,c]=SC[a.status]||[a.status,''];return `<div class="strip"><div class="t"><b>${esc(a.name)}</b><span>${esc(a.note||'')}${a.last?' · last run '+esc(ago(a.last)):''}</span></div><span class="tag ${c}">${esc(l)}</span></div>`}).join(''):'<p class="muted small">No automations recorded yet.</p>'}
   ${S.runs.length?`<details style="margin-top:12px"><summary class="small muted" style="cursor:pointer">Execution log (${S.runs.length})</summary><ul class="feed">${S.runs.slice(0,30).map(r=>`<li><time>${esc(ago(r.at))}</time><span><b>${esc(r.kind||'run')}</b> · ${esc(r.status||'')} · ${esc(r.summary||'')}</span></li>`).join('')}</ul></details>`:''}</div>
-  <div class="sec"><h2 style="font-size:17px">Your data</h2><div class="cta" style="margin-top:0"><button class="btn" data-act="backup">${ico('down')} Download everything</button><button class="btn" data-act="export">${ico('down')} Export applications (CSV)</button><button class="btn" data-act="onboard">Edit profile and preferences</button><label class="btn">Import a Hyro backup<input type="file" id="impfile" accept="application/json,.json" hidden></label><span id="inst"></span></div></div>
+  <div class="sec"><h2 style="font-size:17px">Your data</h2><div class="cta" style="margin-top:0"><button class="btn" data-act="backup">${ico('down')} Download everything</button><button class="btn" data-act="export">${ico('down')} Export applications (CSV)</button><button class="btn" data-act="onboard">Edit profile and preferences</button><label class="btn" role="button" tabindex="0">Import a Hyro backup<input type="file" id="impfile" accept="application/json,.json" hidden></label><span id="inst"></span></div></div>
   <div class="sec"><h2 style="font-size:17px">Account and security</h2><p class="muted small" style="margin-top:0">${esc(S.meta.user?.email||'')} · ${S.meta.user?.mfa?'Authenticator on':'<b>Authenticator not set up</b>'}</p><div class="cta" style="margin-top:0"><a class="btn" href="/settings/security">Security, devices and account</a><a class="btn" href="/settings/connect">Connected portals</a><a class="btn ghost" href="/legal/privacy" target="_blank">Privacy</a><form method="post" action="/auth/signout" style="display:inline"><button class="btn ghost">Sign out</button></form></div></div>
   <div class="cta"><button class="btn ghost" data-act="mclose">Close</button></div>`);
   if(installPrompt){const e=$('#inst');if(e)e.innerHTML='<button class="btn" data-act="install">Install the app</button>'}}
@@ -288,7 +411,9 @@ function openEvidence(id){const j=S.jobs.get(id);openModal(`<h2>Submitted to ${e
   <div class="field"><label for="evtxt">Confirmation number or note (optional)</label><input class="inp" id="evtxt"></div>
   <div class="cta"><button class="btn pri" data-act="evsave:${esc(id)}">Save</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)}
 async function saveEvidence(id){const j=S.jobs.get(id);const k=document.querySelector('[data-ev][aria-pressed=true]')?.dataset.ev||'unsure';const note=$('#evtxt')?.value.trim()||'';
-  try{const r=await api('jobs/'+id+'/submitted',{kind:k,note});closeModal();usage('submitted');await db.refresh();toast(r.ok?`Nice. ${j.company} is in. Follow-up set for ${fmtDate(addDays(today(),7))}.`:'Marked for verification.');if(S.view==='focus')render()}catch(e){toast(e.message||String(e))}}
+  try{const r=await api('jobs/'+id+'/submitted',{kind:k,note});closeModal();usage('submitted');await db.refresh();toast(r.ok?`Submitted to ${j.company}. Follow up ${fmtDate(addDays(today(),7))}.`:'Marked for verification.');
+    if(r.ok){const icon=document.createElement('span');icon.className='earned';icon.innerHTML=ico('check');$('#toast').prepend(icon)}
+    if(S.view==='focus')render()}catch(e){toast(e.message||String(e))}}
 
 /* ---------- Hyro server ---------- */
 async function runPipeline(id,full=true){if(S.run[id])return;S.run[id]='queued';S.runAt[id]=Date.now();renderDrawer();schedule();
@@ -328,7 +453,9 @@ async function prSend(){const t=$('#prin')?.value.trim();if(!t||PR.busy)return;P
 function openApproval(id){const p=(S.approvals||[]).find(x=>x.id===id);if(!p){toast('Already handled');return}const j=p.job_id&&S.jobs.get(p.job_id);const pay=p.payload||{};
   const qs=p.kind==='missing_answer'?(pay.questions||[]):[];
   openModal(`<h2>${esc(p.title)}</h2>${j?`<p class="muted" style="margin-top:0">${esc(j.company)} · ${esc(j.title)}</p>`:''}
+  ${qs.length?'<details><summary>Why Hyro needs this</summary>':''}
   ${p.what_happened?`<p><b>What happened:</b> ${esc(p.what_happened)}</p>`:''}${p.why_needed?`<p><b>Why you:</b> ${esc(p.why_needed)}</p>`:''}${p.recommended?`<div class="note"><b>Recommended:</b> ${esc(p.recommended)}</div>`:''}${p.after?`<p class="small muted">After: ${esc(p.after)}</p>`:''}
+  ${qs.length?'</details>':''}
   ${pay.screenshot?`<p><a class="btn sm" href="/api/evidence?path=${encodeURIComponent(pay.screenshot)}" target="_blank" rel="noopener">${ico('img')} See what Hyro filled</a></p>`:''}
   ${qs.map((q,i)=>`<div class="field"><label for="apq${i}">${esc(q.label)}${q.sensitive?' <span class="tag warn">Only you can answer</span>':''}</label><input class="inp" id="apq${i}" data-q="${esc(q.label)}" autocomplete="off"></div>`).join('')}
   ${qs.length?'<p class="hint">Answers are saved to your answer library and reused on future forms. Leave a question empty to skip that application step.</p>':''}
@@ -355,10 +482,26 @@ async function backup(){location.href='/api/account/export'}
 
 /* ---------- render + events ---------- */
 function render(){renderNav();const v=$('#view');
-  if(!S.ready||!S.profile){v.innerHTML=S.noDb?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro can't reach your data here</p><p style="margin:0">Check your connection and reload. If it keeps happening, sign out and back in.</p></div>`:S.err?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Still connecting…</p><p style="margin:0">${esc(S.err)}</p></div>`:S.ready&&!S.profile?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro is being set up</p><p style="margin:0">Your account is ready. Finish setup to start.</p></div>`:'<p class="muted">Loading your search…</p>';return}
-  if(S.view==='home'){if(!v.querySelector('[data-view=home]')){v.innerHTML=homeShell();if(S.draft){$('#qa').value=S.draft;S.draft=''}}homeDyn()}
+  if(!S.ready||!S.profile){v.innerHTML=S.noDb?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro can't reach your data here</p><p style="margin:0">Check your connection and reload. If it keeps happening, sign out and back in.</p></div>`:S.err?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Still connecting…</p><p style="margin:0">${esc(S.err)}</p></div>`:S.ready&&!S.profile?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro is being set up</p><p style="margin:0">Your account is ready. Finish setup to start.</p></div>`:'<div class="decision" role="status"><div class="eyebrow">Hyro</div><h2>Opening your job queue…</h2></div>';return}
+  if(S.view==='home'){if(!v.querySelector('[data-view=home]')){v.innerHTML=homeShell();if(S.draft){compose();$('#qa').value=S.draft;S.draft=''}}homeDyn()}
   else if(S.view==='pipeline'){if(!v.querySelector('[data-view=pipeline]'))v.innerHTML=pipeShell();pipeDyn()}
-  else{const a=document.activeElement;if(!(v.contains(a)&&a.matches('select,input,textarea')))v.innerHTML=({radar:radarView,network:netView,interviews:ivView,insights:insView,focus:focusView}[S.view]||homeShell)()}
+  else{const a=document.activeElement;
+    const current=v.querySelector('.sheet');
+    const previous=current?.dataset.job;
+    const expanded=current?.querySelector('details')?.open;
+    if(!(v.contains(a)&&a.matches('select,input,textarea')))v.innerHTML=({radar:radarView,network:netView,interviews:ivView,insights:insView,focus:focusView}[S.view]||homeShell)();
+    const sheet=v.querySelector('.sheet');
+    if(sheet){
+      sheet.dataset.job=queue()[fi]?.id;
+      if(previous!==sheet.dataset.job)sheet.classList.add('arriving');
+      else sheet.querySelector('details').open=!!expanded;
+    }
+  }
+  v.querySelectorAll('table.stack').forEach(table=>{
+    const labels=Array.from(table.querySelectorAll('th'),el=>el.textContent);
+    table.querySelectorAll('tbody tr').forEach(row=>Array.from(row.cells).forEach((cell,i)=>cell.dataset.l=labels[i]||''));
+  });
+  for(const row of v.querySelectorAll('.job[data-open]'))if(arrivals.delete(row.dataset.open))row.classList.add('arriving');
   if(S.sel)renderDrawer();
   if(!S.obShown&&!S.profile.onboarding?.done&&!S.profile.hasFactBank){S.obShown=true;setTimeout(openOnboarding,400)}}
 
@@ -366,7 +509,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
   if(t.dataset.go){closeJob();closeModal();go(t.dataset.go);return}
   if(t.dataset.open){openJob(t.dataset.open);return}
   if(t.dataset.fill){const q=$('#qa');q.value=t.dataset.fill;q.focus();q.setSelectionRange(q.value.length,q.value.length);return}
-  if(t.dataset.pipe){S.pipe=t.dataset.pipe;document.querySelectorAll('[data-pipe]').forEach(b=>b.setAttribute('aria-pressed',b===t));pipeDyn();return}
+  if(t.dataset.pipe){S.pipe=t.dataset.pipe;document.querySelectorAll('[data-pipe]').forEach(b=>b.setAttribute('aria-pressed',b===t));render();return}
   if(t.dataset.ob){const k=t.dataset.ob,v=t.dataset.num==='true'?Number(t.dataset.val):t.dataset.val;['excluded','notes'].forEach(x=>{const el=$('#ob_'+x);if(el)OB[x]=el.value});const sc=$('#mbox').scrollTop;
     if(t.dataset.type==='multi'){const a=new Set(OB[k]||[]);a.has(v)?a.delete(v):a.add(v);OB[k]=[...a]}else OB[k]=v;drawOB();$('#mbox').scrollTop=sc;return}
   if(t.dataset.fba){t.setAttribute('aria-pressed',t.getAttribute('aria-pressed')!=='true');return}
@@ -375,10 +518,12 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
   switch(a){
    case 'close':closeJob();break;case 'mclose':closeModal();break;
    case 'process':processInput();break;
+   case 'addjob':compose();break;
    case 'focus':fi=0;closeJob();go('focus');break;case 'fnext':fi++;render();break;
-   case 'onboard':openOnboarding();break;case 'obsave':saveOB();break;
+   case 'onboard':case 'obsave':openOnboarding();break;
    case 'verify':{const v=jobs().find(j=>j.stage==='verify');if(v)openJob(v.id);break}
    case 'gonet':go('network');break;case 'goradar':go('radar');break;
+   case 'reviewdocs':openJob(x,'docs');break;
    case 'open':openJob(x);break;
    case 'findroles':{openModal(`<h2>Find roles</h2><p class="muted" style="margin-top:0">Hyro searches job boards and company career pages right now.</p><div class="field"><input class="inp" id="frq" value="${esc((prefs().families||[]).map(k=>FAMILY[k]||k).slice(0,3).join(', ')+' roles'+(S.profile?.city?' in '+S.profile.city:'')+' posted this week')}"></div><div class="cta"><button class="btn pri" data-act="frgo">Search</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`);break}
    case 'frgo':{const q=$('#frq')?.value.trim();if(q)findRoles(q);break}
@@ -404,7 +549,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
    case 'csent':await saveContact(x,{status:'Request sent',sentOn:today(),nextStep:'Check if accepted',nextDate:addDays(today(),5)});toast('Marked as contacted. Check-in set for 5 days.');schedule();break;
    case 'cskip':await saveContact(x,{status:'Not now'});schedule();break;
    case 'cfollow':await saveContact(x,{nextStep:'Follow up',nextDate:addDays(today(),5)});toast('Follow-up set for '+fmtDate(addDays(today(),5)));break;
-   case 'approvebatch':{const L=[...S.contacts.values()].filter(c=>c.status==='To send').slice(0,15);openModal(`<h2>Send ${L.length} LinkedIn requests</h2><p class="muted" style="margin-top:0">LinkedIn doesn't allow automated messages, so these go from your own account: open the profile, press Connect, paste the note if there is one. Keep it under 20 a day.</p>${L.map(c=>`<div class="strip"><div class="t"><b>${esc(c.name)} · ${esc(c.company)}</b><span>${esc(c.title||'')}</span>${c.note?`<span style="display:block;margin-top:4px">“${esc(c.note)}”</span>`:'<span class="faint" style="display:block">Request without a note</span>'}</div>${safe(c.linkedin)?`<a class="btn sm ghost" href="${esc(safe(c.linkedin))}" target="_blank" rel="noopener">${ico('ext')}</a>`:''}${c.note?`<button class="btn sm ghost" data-act="cnote:${esc(c.id)}">${ico('copy')}</button>`:''}<button class="btn sm" data-act="csent:${esc(c.id)}">Sent</button></div>`).join('')}<div class="cta"><button class="btn pri" data-act="csentall">I sent them all</button><button class="btn ghost" data-act="mclose">Close</button></div>`);break}
+   case 'approvebatch':{const L=[...S.contacts.values()].filter(c=>c.status==='To send').slice(0,15);openModal(`<h2>Review LinkedIn requests (${L.length})</h2><p class="muted" style="margin-top:0">LinkedIn doesn't allow automated messages, so these go from your own account: open the profile, press Connect, paste the note if there is one. Keep it under 20 a day.</p>${L.map(c=>`<div class="strip"><div class="t"><b>${esc(c.name)} · ${esc(c.company)}</b><span>${esc(c.title||'')}</span>${c.note?`<span style="display:block;margin-top:4px">“${esc(c.note)}”</span>`:'<span class="faint" style="display:block">Request without a note</span>'}</div>${safe(c.linkedin)?`<a class="btn sm ghost" href="${esc(safe(c.linkedin))}" target="_blank" rel="noopener">${ico('ext')}</a>`:''}${c.note?`<button class="btn sm ghost" data-act="cnote:${esc(c.id)}">${ico('copy')}</button>`:''}<button class="btn sm" data-act="csent:${esc(c.id)}">Sent</button></div>`).join('')}<div class="cta"><button class="btn pri" data-act="csentall">I sent them all</button><button class="btn ghost" data-act="mclose">Close</button></div>`);break}
    case 'approveall':{const L=jobs().filter(j=>j.stage==='review');openModal(`<h2>Approve ${L.length} package${L.length>1?'s':''}</h2><p class="muted" style="margin-top:0">Approving moves each one to Ready to submit. Nothing is submitted or sent. Open any to read the documents first.</p>${L.map(j=>`<div class="strip"><div class="t"><b>${esc(j.company)} · ${esc(j.title)}</b><span>${scoreOf(j)!=null?'Score '+scoreOf(j)+' · ':''}${esc(j.pay?.text||'Pay not posted')}</span>${(j.warnings||[]).length?`<span class="faint" style="display:block">${j.warnings.length} thing${j.warnings.length>1?'s':''} to check</span>`:''}</div><button class="btn sm ghost" data-open="${esc(j.id)}">Read</button></div>`).join('')}<div class="cta"><button class="btn pri" data-act="approveallgo">Approve all</button><button class="btn ghost" data-act="mclose">Not yet</button></div>`);break}
    case 'approveallgo':{const L=jobs().filter(j=>j.stage==='review');for(const j of L)await saveJob(j.id,{stage:'ready',nextStep:'Submit the application',nextDate:today()},'You approved the package');log(`Approved ${L.length} packages`,'you');closeModal();toast(`${L.length} approved and queued`);break}
    case 'prepack':buildPrep(x);break;case 'practice':practice();break;case 'prsend':prSend();break;
@@ -421,20 +566,43 @@ document.addEventListener('change',async e=>{const t=e.target;
   if(t.dataset.cstat){await saveContact(t.dataset.cstat,{status:t.value,...(t.value==='Request sent'?{sentOn:today(),nextDate:addDays(today(),5)}:{})});toast('Updated');t.blur()}
   if(t.id==='impfile'){importBackup(t.files[0]);t.value='';return}
   if(t.id==='qaimg'){const f=[...t.files].filter(x=>x.type.startsWith('image/')).slice(0,3);S.img.home=f;$('#imgn').textContent=f.length?f.length+' attached':'Screenshot';t.value=''}});
-document.addEventListener('input',e=>{if(e.target.id==='pq'){S.q=e.target.value;pipeDyn()}if(e.target.id==='qa'){const q=e.target;q.style.height='auto';q.style.height=Math.min(260,q.scrollHeight)+'px'}});
+document.addEventListener('input',e=>{if(e.target.id==='pq'){S.q=e.target.value;render()}if(e.target.id==='qa'){const q=e.target;q.style.height='auto';q.style.height=Math.min(260,q.scrollHeight)+'px'}});
 document.addEventListener('paste',e=>{if(e.target.id!=='qa')return;const f=[...(e.clipboardData?.files||[])].filter(x=>x.type.startsWith('image/'));if(f.length){e.preventDefault();S.img.home=f.slice(0,3);$('#imgn').textContent=f.length+' attached';toast('Screenshot attached. Press Process.')}});
-document.addEventListener('dragover',e=>{if(S.view==='home')e.preventDefault()});document.addEventListener('drop',e=>{if(S.view!=='home')return;const f=[...(e.dataTransfer?.files||[])].filter(x=>x.type.startsWith('image/'));if(f.length){e.preventDefault();S.img.home=f.slice(0,3);$('#imgn').textContent=f.length+' attached';toast('Screenshot attached. Press Process.')}});
+document.addEventListener('dragover',e=>{if(S.view==='home')e.preventDefault()});document.addEventListener('drop',e=>{if(S.view!=='home'||!$('#qa'))return;compose();const f=[...(e.dataTransfer?.files||[])].filter(x=>x.type.startsWith('image/'));if(f.length){e.preventDefault();S.img.home=f.slice(0,3);$('#imgn').textContent=f.length+' attached';toast('Screenshot attached. Press Process.')}});
 let gk=0;
-document.addEventListener('keydown',e=>{const tag=e.target.tagName,typing=/INPUT|TEXTAREA|SELECT/.test(tag)||e.target.isContentEditable;
+function layerKeys(e){
+  if(e.key==='Escape')return false;
+  const layer=$('#modal.on')||$('#drawer.on');
+  if(e.target.matches('label:has(input[type=file])')&&['Enter',' '].includes(e.key)){
+    e.preventDefault();e.target.querySelector('input').click();return true;
+  }
+  if(!layer)return false;
+  if(e.key==='Tab'){
+    const items=[...layer.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]')]
+      .filter(el=>el.tabIndex>=0&&!el.disabled&&el.getClientRects().length);
+    if(!items.length){e.preventDefault();return true}
+    if(!items.includes(e.target)||e.target===items[e.shiftKey?0:items.length-1]){
+      e.preventDefault();items[e.shiftKey?items.length-1:0].focus();
+    }
+  }
+  if(e.target.matches('.tab')&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+    e.preventDefault();
+    const tabs=[...layer.querySelectorAll('.tab')];
+    const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(tabs.indexOf(e.target)+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+    tabs[next].click();
+  }
+  return layer.id==='modal'||e.target.matches('.tab');
+}
+document.addEventListener('keydown',e=>{if(layerKeys(e))return;const tag=e.target.tagName,typing=/INPUT|TEXTAREA|SELECT/.test(tag)||e.target.isContentEditable;
   if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&e.target.id==='qa'){e.preventDefault();processInput();return}
   if(e.key==='Enter'&&e.target.id==='rev'){e.preventDefault();revise(S.sel);return}
   if(e.key==='Escape'){if($('#modal').classList.contains('on'))closeModal();else if(S.sel)closeJob();else if(S.view==='focus')go('home');return}
-  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();closeJob();if(S.view!=='home')go('home');setTimeout(()=>$('#qa')?.focus(),60);return}
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();closeJob();if(S.view!=='home')go('home');compose();return}
   if(typing||e.metaKey||e.ctrlKey||e.altKey)return;
-  if(e.key==='Enter'&&e.target.dataset?.open){openJob(e.target.dataset.open);return}
+  if((e.key==='Enter'||e.key===' ')&&e.target.dataset?.open){e.preventDefault();openJob(e.target.dataset.open);return}
   if(gk&&Date.now()-gk<900){const v=VIEWS.find(x=>x[3]===e.key.toLowerCase());gk=0;if(v){closeJob();go(v[0])}return}
   if(e.key==='g'){gk=Date.now();return}
-  if(e.key==='/'){e.preventDefault();closeJob();if(S.view!=='home')go('home');setTimeout(()=>$('#qa')?.focus(),60);return}
+  if(e.key==='/'){e.preventDefault();closeJob();if(S.view!=='home')go('home');compose();return}
   if(e.key==='f'&&!S.sel){fi=0;go('focus');return}
   if(S.view==='focus'&&!S.sel&&!$('#modal').classList.contains('on')){const j=queue()[fi];if(!j)return;if(e.key==='s')openEvidence(j.id);if(e.key==='c')t_claude(j);if(e.key==='ArrowRight'){fi++;render()}}});
 const t_claude=j=>fillWithHyro(j.id);
