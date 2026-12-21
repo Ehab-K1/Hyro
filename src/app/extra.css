@@ -1,0 +1,22 @@
+/* Pages outside the main app (sign-in, setup, security, legal) in the same visual language. */
+.gate{min-height:100vh;display:grid;place-items:center;padding:28px 16px;background:var(--panel)}
+.gate .box{width:100%;max-width:440px;background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:28px 26px;box-shadow:0 1px 2px rgb(0 0 0/.04),0 12px 32px -18px rgb(0 0 0/.18)}
+.gate .box.wide{max-width:760px}
+.gate h1{font:700 26px/1.15 "Inter Tight",Inter,system-ui,sans-serif;letter-spacing:-.02em;margin:14px 0 6px}
+.gate .lede{color:var(--mute);margin:0 0 18px}
+.gate form{display:grid;gap:12px;margin:0}
+.gate label{font-weight:600;font-size:14px}
+.gate .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.gate .or{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:13px;margin:16px 0}
+.gate .or::before,.gate .or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.gate .err{background:var(--accbg);color:var(--ink);border-radius:10px;padding:10px 12px;font-size:14px}
+.gate .okmsg{background:var(--okbg);border-radius:10px;padding:10px 12px;font-size:14px}
+.gate .fine{font-size:12.5px;color:var(--faint);margin-top:16px}
+.gate details summary{cursor:pointer;color:var(--mute);font-size:14px}
+.ob-steps{display:flex;gap:6px;margin:0 0 18px}.ob-steps i{flex:1;height:4px;border-radius:4px;background:var(--line)}.ob-steps i.on{background:var(--acc)}
+.ob-card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0;background:var(--bg)}
+.ob-card .row{display:flex;gap:8px;align-items:center}
+.ob-list textarea{min-height:88px}
+.legal{max-width:760px;margin:0 auto;padding:40px 20px 80px}.legal h1{font:700 30px/1.15 "Inter Tight",Inter,sans-serif}.legal h2{font-size:19px;margin-top:28px}
+.legal .draft{background:var(--warnbg,#fff4d6);border-radius:10px;padding:10px 14px;font-size:14px}
+@media(max-width:560px){.gate .row2{grid-template-columns:1fr}.gate .box{padding:22px 18px}}

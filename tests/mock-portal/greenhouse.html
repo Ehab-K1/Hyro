@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Mock Co — Test Role (MOCK PORTAL)</title></head>
+<body>
+<!-- Synthetic test portal modelled on a Greenhouse-hosted form. Contains no real employer. -->
+<h1>Test Role at Mock Co</h1>
+<form id="application_form" action="#" onsubmit="event.preventDefault(); document.body.innerHTML='<h1>Thank you for applying to Mock Co!</h1><p>We have received your application.</p>';">
+  <label for="first_name">First Name *</label><input id="first_name" required>
+  <label for="last_name">Last Name *</label><input id="last_name" required>
+  <label for="email">Email *</label><input id="email" type="email" required>
+  <label for="phone">Phone</label><input id="phone">
+  <label for="resume">Resume/CV *</label><input id="resume" type="file" required>
+  <label for="cover_letter">Cover Letter</label><input id="cover_letter" type="file">
+  <label for="q1">LinkedIn Profile</label><input id="q1">
+  <label for="q2">How many years of outbound sales experience do you have? *</label>
+  <select id="q2" required><option value="">Select…</option><option>Less than 1</option><option>1-2</option><option>3+</option></select>
+  <label for="q3">Why do you want to work at Mock Co? *</label><textarea id="q3" required></textarea>
+  <label for="q4">Are you legally authorized to work in Canada? *</label>
+  <select id="q4" required><option value="">Select…</option><option>Yes</option><option>No</option></select>
+  <label for="q5">I certify that the information in my application is true *</label><input id="q5" type="checkbox" required>
+  <button id="submit_app" type="submit">Submit Application</button>
+</form>
+</body></html>
