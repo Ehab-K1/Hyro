@@ -1,15 +1,25 @@
 import { timingSafeEqual } from 'node:crypto';
+import { after } from 'next/server';
 import { tick, enqueue } from '@/lib/queue';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-const ok = (got: string | null, want?: string) => {
-  if (!got || !want) return false;
-  const a = Buffer.from(got), b = Buffer.from(`Bearer ${want}`);
-  return a.length === b.length && timingSafeEqual(a, b);
-};
+const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+
+/**
+ * Who may wake the worker: the database's own minute job (pg_cron + pg_net), which sends a token that is
+ * generated and kept inside Supabase Vault, or an operator holding WORKER_SECRET. Anyone else gets a 404.
+ */
+async function authorized(req: Request) {
+  const auth = req.headers.get('authorization') ?? '';
+  if (!auth.startsWith('Bearer ') || auth.length > 200) return false;
+  const token = auth.slice(7);
+  if (process.env.WORKER_SECRET && same(token, process.env.WORKER_SECRET)) return true;
+  const { data } = await supabaseAdmin().rpc('verify_worker_token' as never, { p_token: token } as never);
+  return data === true;
+}
 
 /** Queues each user's scheduled discovery when its local time comes up (the tick runs every minute). */
 async function scheduleDiscovery(now = new Date()) {
@@ -25,11 +35,10 @@ async function scheduleDiscovery(now = new Date()) {
 }
 
 async function handle(req: Request) {
-  const auth = req.headers.get('authorization');
-  if (!ok(auth, process.env.WORKER_SECRET) && !ok(auth, process.env.CRON_SECRET)) return new Response('Not found', { status: 404 });
-  await scheduleDiscovery();
-  const n = await tick(`tick-${Date.now().toString(36)}`, 2);
-  return Response.json({ ok: true, ran: n }, { headers: { 'cache-control': 'no-store' } });
+  if (!(await authorized(req))) return new Response('Not found', { status: 404 });
+  // Answer at once (the caller waits only a few seconds); the work continues in this function's background time.
+  after(async () => { await scheduleDiscovery(); await tick(`tick-${Date.now().toString(36)}`, 2); });
+  return Response.json({ ok: true }, { headers: { 'cache-control': 'no-store' } });
 }
 export const GET = handle;
 export const POST = handle;

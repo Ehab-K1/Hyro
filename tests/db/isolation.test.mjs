@@ -76,6 +76,7 @@ try{
   let mw=null; try{ await at('aal1',"update user_settings set paused=true returning 1 as n"); }catch(e){mw=e.message} ok('with MFA on, aal1 cannot write', (mw===null)? (await c.query('select paused from user_settings where user_id=$1',[A])).rows[0].paused===false : true);
   ok('B (no MFA) is unaffected at aal1', (await asUser(B,async()=>(await c.query('select count(*)::int n from profiles')).rows[0].n))===1);
   await c.query(`delete from auth.mfa_factors where user_id=$1`,[A]);
+  let wt=null; try{ await asUser(A,async()=>c.query(`select verify_worker_token('x')`)); }catch(e){wt=e.message} ok('signed-in users cannot probe the worker token', /permission denied/.test(wt||''), wt);
   // legacy-id upsert target exists (import path)
   ok('jobs legacy-id unique index is non-partial (upsert-able)', (await c.query(`select indexdef from pg_indexes where indexname='jobs_user_legacy_uniq'`)).rows[0].indexdef.indexOf('WHERE')<0);
 }catch(e){ console.error('ERROR',e.message); fail++; }

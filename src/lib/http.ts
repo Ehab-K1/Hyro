@@ -2,7 +2,7 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 import { currentUser, type AuthedUser } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { createHash } from 'crypto';
+import { createHmac, createHash } from 'crypto';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -48,7 +48,8 @@ export function assertSameOrigin(req: Request) {
 
 export function ipHash(req: Request) {
   const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
-  return ip ? createHash('sha256').update('hyro:' + ip).digest('hex').slice(0, 24) : null;
+  // Keyed hash: without the server's secret key, the stored value can't be reversed to an IP address.
+  return ip ? createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY || 'dev').update(ip).digest('hex').slice(0, 24) : null;
 }
 
 export async function audit(userId: string | null, action: string, opts: { target?: string; req?: Request; meta?: Record<string, unknown>; actor?: string } = {}) {
