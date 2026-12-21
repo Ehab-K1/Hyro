@@ -288,7 +288,7 @@ function netHome(C,J,cos){
   const via=N.connectors(shown).filter(x=>x.open.length||x.askedAt);
   const mv=nMoves();
   const news=C.flatMap(c=>(c.history||[]).filter(h=>!['added','lookup'].includes(h.kind)).map(h=>({...h,c}))).sort((a,b)=>String(b.at).localeCompare(String(a.at))).filter((h,i,L)=>L.findIndex(x=>x.c.id===h.c.id)===i).slice(0,5);
-  return `${cos.length?`<div class="cos" role="group" aria-label="Companies">${cos.map(x=>`<button class="co" data-act="netco:${esc(x.key)}" aria-pressed="${x.key===net.co}"><span class="mark">${ring(x)}${companyMark(x.name)}</span><b>${esc(x.name)}</b><small>${x.people.length?x.inside?x.inside+' connected':x.people.length+(x.people.length===1?' person':' people'):'No one yet'}</small></button>`).join('')}</div>`:''}
+  return `${cos.length?`<div class="cos" role="group" aria-label="Companies">${cos.map(x=>`<button class="coTile" data-act="netco:${esc(x.key)}" aria-pressed="${x.key===net.co}"><span class="mark">${ring(x)}${companyMark(x.name)}</span><b>${esc(x.name)}</b><small>${x.people.length?x.inside?x.inside+' connected':x.people.length+(x.people.length===1?' person':' people'):'No one yet'}</small></button>`).join('')}</div>`:''}
   <div class="netGrid"><div class="who">${e?companyPage(e,order):C.length?peopleGrid([...C].sort(order)):`<div class="empty"><p>Start with one person</p><p>Search for a company above, or paste a LinkedIn profile you already have open.</p><div class="cta"><button class="btn pri" data-act="addperson">Add someone</button></div></div>`}</div>
   ${mv.length&&!e?`<section class="movesec"><h2>Good next moves</h2>${mv.map(moveRow).join('')}</section>`:''}
   ${via.length?`<section class="intros"><h2>People who can introduce you</h2>${via.slice(0,net.more?40:4).map(introRow).join('')}${via.length>4&&!net.more?`<button class="btn sm ghost" data-act="netmore">Show ${via.length-4} more</button>`:''}</section>`:''}
@@ -332,7 +332,7 @@ function netSearch(C,cos){
   const q=net.q.trim(),hits=C.map(c=>[c,N.match(c,q)]).filter(x=>x[1].hit).sort((a,b)=>N.rank(b[0],jobs(),bg(),today())-N.rank(a[0],jobs(),bg(),today()));
   const words=N.plain(q),co=words?cos.filter(e=>(' '+e.key).includes(' '+words)):[],via=words?N.connectors(C).filter(x=>(' '+N.plain(x.name)).includes(' '+words)):[];
   const web=q;
-  return `${co.length?`<div class="cos">${co.map(x=>`<button class="co" data-act="netco:${esc(x.key)}"><span class="mark">${ring(x)}${companyMark(x.name)}</span><b>${esc(x.name)}</b><small>${x.people.length?x.people.length+(x.people.length===1?' person':' people'):'No one yet'}</small></button>`).join('')}</div>`:''}
+  return `${co.length?`<div class="cos">${co.map(x=>`<button class="coTile" data-act="netco:${esc(x.key)}"><span class="mark">${ring(x)}${companyMark(x.name)}</span><b>${esc(x.name)}</b><small>${x.people.length?x.people.length+(x.people.length===1?' person':' people'):'No one yet'}</small></button>`).join('')}</div>`:''}
   <h2 class="count" role="status">${hits.length?`${hits.length} ${hits.length===1?'person':'people'} in your network`:'Nobody in your network matches'}</h2>
   ${hits.length?`<div class="tiles wide">${hits.map(([c,m])=>tile(c,m.why)).join('')}</div>`:''}
   ${via.length?`<section class="intros flat"><h2>Can introduce you</h2>${via.map(introRow).join('')}</section>`:''}
@@ -799,7 +799,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
    case 'msgsent':await msgSent();break;
    case 'cset':await setStanding(x,y);break;
    case 'cwait':await saveContact(x,{nextDate:addDays(today(),4)});toast('Hyro will ask again on '+fmtDate(addDays(today(),4)));schedule();break;
-   case 'netco':net.co=net.co===x?'':x;net.q='';net.found=null;if($('#nq'))$('#nq').value='';netDyn();if(net.co)$('.co[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});break;
+   case 'netco':net.co=net.co===x?'':x;net.q='';net.found=null;if($('#nq'))$('#nq').value='';netDyn();if(net.co)$('.coTile[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});break;
    case 'netgo':net.co=x;net.q='';net.found=null;closeJob();if(S.view==='network'){render()}else go('network');break;
    case 'netmore':net.more=true;netDyn();break;
    case 'findpeople':findPeople({...t.dataset});break;case 'addfoundperson':t.disabled=true;await addFoundPerson(+x);break;
