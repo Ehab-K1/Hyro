@@ -42,7 +42,7 @@ async function main(){
  if(f==='/fonts.css')return res.end(fonts)
  if(f==='/fixture.js')return res.end(read('fixture.js'))
  const file=(f.startsWith('/@')?mods:root)+f
- if((/^\/@fontsource\/inter(-tight)?\/(files\/)?[a-z0-9.-]+$/.test(f)||['/src/app/hyro.css','/src/app/extra.css','/public/app/runtime.js','/public/app/people.js','/public/app/hyro-ui.js'].includes(f))&&fs.existsSync(file))return res.end(fs.readFileSync(file))
+ if((/^\/@fontsource\/inter(-tight)?\/(files\/)?[a-z0-9.-]+$/.test(f)||['/src/app/hyro.css','/src/app/extra.css','/public/app/runtime.js','/public/app/people.js','/public/app/glance.js','/public/app/hyro-ui.js'].includes(f))&&fs.existsSync(file))return res.end(fs.readFileSync(file))
  res.writeHead(404).end()
  }).listen(4181,'127.0.0.1');return
  }
