@@ -31,9 +31,21 @@ export async function assertBudget(userId: string) {
   if (total >= env.globalMonthlyCapUsd()) throw new BudgetError('Hyro has reached its monthly AI spending cap. It resets on the 1st.');
 }
 
-async function gatewayToken() {
-  if (process.env.AI_GATEWAY_API_KEY) return process.env.AI_GATEWAY_API_KEY;
-  return getVercelOidcToken();
+/**
+ * Where Claude calls go.
+ * - ANTHROPIC_API_KEY set: straight to Anthropic, billed to that Console organization
+ *   (for example the monthly API credit that Claude Max and Team plans include).
+ * - Otherwise: the Vercel AI Gateway, authenticated with the deployment's OIDC token or AI_GATEWAY_API_KEY.
+ */
+export const provider = () => (process.env.ANTHROPIC_API_KEY ? 'anthropic' : 'gateway');
+const anthropicModel = (m: string) => m.replace(/^anthropic\//, '').replace(/(\d)\.(\d)/g, '$1-$2');
+
+async function endpoint(): Promise<{ url: string; headers: Record<string, string>; model: (m: string) => string }> {
+  if (process.env.ANTHROPIC_API_KEY) {
+    return { url: 'https://api.anthropic.com/v1/messages', headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY }, model: anthropicModel };
+  }
+  const token = process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
+  return { url: 'https://ai-gateway.vercel.sh/v1/messages', headers: { authorization: `Bearer ${token}` }, model: (m) => m };
 }
 
 /**
@@ -47,19 +59,20 @@ export async function claude(opts: {
 }) {
   await assertBudget(opts.userId);
   const model = opts.model ?? env.modelDefault();
+  const ep = await endpoint();
   const body: Record<string, unknown> = {
-    model, max_tokens: opts.maxTokens ?? 4000, system: opts.system, messages: opts.messages,
+    model: ep.model(model), max_tokens: opts.maxTokens ?? 4000, system: opts.system, messages: opts.messages,
   };
   if (opts.webSearch) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }];
-  const res = await fetch('https://ai-gateway.vercel.sh/v1/messages', {
+  const res = await fetch(ep.url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${await gatewayToken()}`, 'anthropic-version': '2023-06-01' },
+    headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...ep.headers },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 150_000),
   });
   if (res.status === 402) throw new BudgetError('Hyro has reached its monthly AI spending cap. It resets on the 1st.');
   if (res.status === 429) throw new HttpError(429, 'The AI service is busy. Hyro will retry shortly.');
-  if (!res.ok) throw new Error(`AI gateway ${res.status}`);
+  if (!res.ok) throw new Error(`AI provider ${provider()} answered ${res.status}`);
   const data = await res.json() as {
     content: { type: string; text?: string }[];
     usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; server_tool_use?: { web_search_requests?: number } };
@@ -71,7 +84,7 @@ export async function claude(opts: {
   const cost = (u.input_tokens ?? 0) * price.in + (u.output_tokens ?? 0) * price.out + searches * SEARCH_USD;
   await supabaseAdmin().from('usage_records').insert({
     user_id: opts.userId, kind: 'ai_call', model, input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0,
-    cost_usd: Number(cost.toFixed(5)), meta: { purpose: opts.purpose, searches },
+    cost_usd: Number(cost.toFixed(5)), meta: { purpose: opts.purpose, searches, provider: provider() },
   } as never);
   return { text, cost, searches };
 }
