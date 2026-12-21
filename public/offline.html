@@ -1,8 +1,21 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hyro · Offline</title>
-<style>body{margin:0;font:16px/1.55 system-ui,-apple-system,sans-serif;background:#f3f5f7;color:#0d0f11;display:grid;place-items:center;min-height:100vh;padding:20px}
-.b{max-width:420px;background:#fff;border:1px solid #e1e5e9;border-radius:18px;padding:26px}h1{font-size:22px;margin:12px 0 6px}p{color:#5a626a}
-button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px 16px;background:#e1361c;color:#fff;cursor:pointer}
-@media(prefers-color-scheme:dark){body{background:#181b1e;color:#eef1f3}.b{background:#111315;border-color:#2a2f34}p{color:#9aa3ab}}</style></head>
-<body><div class="b"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0d0f11"/><path d="M9 22V10M23 22V10M9 16h14" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="23" cy="10" r="3.2" fill="#e1361c"/></svg>
-<h1>You're offline</h1><p>Hyro keeps your data on the server, not on this device, so it needs a connection. Nothing was lost, and nothing is sent while you're offline.</p>
-<button onclick="location.reload()">Try again</button></div></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hyro · Offline</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#faf9f3,#131e1a);--ink:light-dark(#18372d,#f2f1e8);--acc:light-dark(#00563f,#a3e3c1)}
+body{margin:0;display:grid;place-items:center;min-height:100dvh;font:16px/1.55 system-ui;color:var(--ink);background:var(--bg)}
+main{max-width:25rem;padding:28px}
+header{display:flex;gap:10px;align-items:center;font:bold 30px system-ui;letter-spacing:-.06em}
+h1{letter-spacing:-.04em;line-height:1.15}
+a{background:var(--acc);color:var(--bg);display:inline-block;padding:12px 22px;border-radius:14px;text-decoration:none;font-weight:bold}
+a:focus-visible{outline:3px solid var(--ink);outline-offset:4px}
+</style></head>
+<body><main>
+<header><svg width="36" height="36" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--ink)"/><path d="M8 8v16M24 8v16M8 19l16-7" stroke="var(--bg)" stroke-width="3.5" stroke-linecap="round"/><circle cx="24" cy="7" r="3.5" fill="#cd522d"/></svg>hyro</header>
+<h1>You’re offline</h1>
+<p>Reconnect to see your queue. Your saved applications are on the server.</p>
+<a href="/app">Try again</a>
+</main></body></html>
