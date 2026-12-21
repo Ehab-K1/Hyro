@@ -136,11 +136,19 @@ function compose(){
 }
 
 /* ---------- shared pieces ---------- */
+const G=window.hyroGlance;
+/* Screens redraw when data refreshes. Sections someone opened stay open. */
+const foldKey=d=>d.querySelector('summary')?.textContent.replace(/\d+/g,'').trim();
+const openFolds=el=>new Set([...el.querySelectorAll('details[open]')].map(foldKey));
+const reopen=(el,keys)=>{if(keys.size)for(const d of el.querySelectorAll('details'))if(keys.has(foldKey(d)))d.open=true};
+/* First points in view, the rest one tap away. */
+function notesHtml(text,show=3){const n=G.notes(text);if(n.points.length===show+1)show++;if(!n.points.length&&!n.links.length)return'';const li=a=>a.map(p=>`<li>${esc(p)}</li>`).join(''),more=n.points.slice(show);
+  return `${n.points.length?`<ul class="points">${li(n.points.slice(0,show))}</ul>`:''}${more.length?`<details class="more"><summary>${more.length} more</summary><ul class="points">${li(more)}</ul></details>`:''}${n.links.length?`<p class="links">${n.links.map(l=>`<a href="${esc(safe(l.url))}" target="_blank" rel="noopener">${esc(l.label)}${ico('ext')}</a>`).join('')}</p>`:''}`}
 function payTag(j){const m=j.meetsFloor;return m==='yes'?`<span class="tag ok">${floor()?'Clears '+kfmt(floor()):'Meets your pay floor'}</span>`:m==='no'?`<span class="tag bad">Below floor</span>`:`<span class="tag warn">Pay: check</span>`}
 function jobCard(j,extra=''){const s=scoreOf(j);
   return `<div class="job" data-open="${esc(j.id)}" tabindex="0"><div class="score ${sclass(s)}">${s??'–'}<small>${s==null?'unscored':'score'}</small></div>
-  <div><div class="co">${esc(j.company)}</div><div class="ti">${esc(j.title)}</div><div class="meta">${j.location?`<span>${esc(j.location)}</span>`:''}${j.pay?.text?`<span>${esc(j.pay.text)}</span>`:''}${j.postedAt?`<span>Posted ${esc(fmtDate(j.postedAt))}</span>`:j.discoveredAt?`<span>Found ${esc(ago(j.discoveredAt))}</span>`:''}</div></div>
-  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">${payTag(j)}<span class="tag">${esc(STAGE[j.stage]||j.stage)}</span>${extra}</div></div>`}
+  <div><div class="co">${esc(j.company)}</div><div class="ti">${esc(j.title)}</div><div class="meta">${j.location?`<span>${esc(G.place(j.location))}</span>`:''}${j.pay?.text?`<span>${esc(G.pay(j.pay.text))}</span>`:''}${j.postedAt?`<span>${esc(fmtDate(j.postedAt))}</span>`:''}</div></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">${payTag(j)}${RADAR.includes(j.stage)?'':`<span class="tag">${esc(STAGE[j.stage]||j.stage)}</span>`}${extra}</div></div>`}
 const empty=(t,b='')=>`<div class="empty"><p style="margin:0 0 4px;color:var(--ink);font-weight:600">${t}</p><p style="margin:0">${b}</p></div>`;
 
 /* ---------- home ---------- */
@@ -161,12 +169,12 @@ function homeDyn(){
   const needs=[];
   (S.approvals||[]).slice(0,6).forEach(p=>needs.push([p.kind==='human_check'||p.kind==='missing_answer'?'w':'a',p.kind==='submit_application'?'send':p.kind==='missing_answer'?'user':'alert',p.title,[p.what_happened,p.est_seconds?'About '+Math.max(1,Math.round(p.est_seconds/60))+' min':''].filter(Boolean).join(' · '),'apv:'+p.id,'Open']));
   if(!S.profile?.onboarding?.done)needs.push(['a','user','Finish setting up Hyro','About 3 minutes: your resume, what you want, and the facts only you can confirm.','onboard','Start']);
-  if(ready.length)needs.push(['a','send',`${ready.length} ready to submit`,ready[0].company+' · '+ready[0].title,'open:'+ready[0].id,'Check application']);
-  if(verify.length)needs.push(['w','alert',`Confirm ${verify.length} submission${verify.length>1?'s':''}`,'Hyro couldn\'t tell if these went through.','verify','Check']);
-  const mv=nMoves()[0];if(mv)needs.push(['i','net',mv.title,mv.why,'gonet','Open Network']);
+  if(ready.length)needs.push(['a','send',`${ready.length} ready to submit`,ready[0].company+' is first','open:'+ready[0].id,'Open']);
+  if(verify.length)needs.push(['w','alert',`Confirm ${verify.length} submission${verify.length>1?'s':''}`,'Did they go through?','verify','Check']);
+  const mv=nMoves()[0];if(mv)needs.push(['i','net',mv.title,G.first(mv.why),'gonet','See']);
   due.slice(0,3).forEach(j=>needs.push(['w','clock',`${j.company}: ${j.nextStep||'follow up'}`,`Due ${fmtDate(j.nextDate)}`,'open:'+j.id,'Open']));
-  if(fresh.length)needs.push(['o','radar',`${fresh.length} new opportunit${fresh.length>1?'ies':'y'} on Radar`,`Best: ${fresh[0].company}, ${fresh[0].title}${scoreOf(fresh[0])!=null?' ('+scoreOf(fresh[0])+')':''}`,'goradar','See']);
-  const did=S.activity.filter(a=>a.kind!=='you').slice(0,7);
+  if(fresh.length)needs.push(['o','radar',`${fresh.length} new role${fresh.length>1?'s':''} on Radar`,`Best: ${fresh[0].company}${scoreOf(fresh[0])!=null?', '+scoreOf(fresh[0]):''}`,'goradar','See']);
+  const did=S.activity.filter(a=>a.kind!=='you').slice(0,4);
   const next=(S.settings?.next||[]).slice(0,5);
   const pending=S.approvals?.[0],job=pending&&S.jobs.get(pending.job_id);
   const question=pending?.kind==='missing_answer'&&pending.payload?.questions?.[0]?.label;
@@ -191,8 +199,7 @@ function homeDyn(){
       ${routeMap(mission())}
       <div class="figures">${[[sent.length-verify.length,'Submitted'],[J.filter(j=>INTV.includes(j.stage)).length,'Interviews'],[offers.length,'Offers']].map(([n,t])=>`<div><b>${n}</b>${t}</div>`).join('')}</div>
       <section class="sec"><h2>While you were away</h2>${did.length?feed(did.map(a=>[ago(a.at),a.text])):'<p class="muted">New matches and finished drafts will appear here.</p>'}</section>
-      ${next.length?`<section class="sec"><h2>Coming up</h2>${feed(next.map(n=>[n.when,n.text]))}</section>`:''}
-      <div class="strip"><div class="t"><b>Background tasks</b><span>${S.settings?.paused?'Paused':S.settings?.mode==='autopilot'?'Autopilot mode':'You control submission'}</span></div><button class="switch" role="switch" aria-label="Background tasks" aria-checked="${!S.settings?.paused}" data-act="pause"></button></div>
+      <div class="strip"><div class="t"><b>Background tasks</b><span>${S.settings?.paused?'Paused':next.length?'Next role checks: '+esc(next.map(n=>n.when).join(', ')):'On'}</span></div><button class="switch" role="switch" aria-label="Background tasks" aria-checked="${!S.settings?.paused}" data-act="pause"></button></div>
     </aside></div>
     ${fresh.length?`<section class="sec"><h2>New on Radar <button class="btn sm ghost" data-go="radar">View ${fresh.length} roles →</button></h2><div class="jobs">${fresh.slice(0,3).map(j=>jobCard(j)).join('')}</div></section>`:''}`;
   const trail=$('.trail'),point=trail.getPointAtLength(trail.getTotalLength()*Math.min(1,Math.max(0,(mission()-1)/29)));
@@ -201,18 +208,18 @@ function homeDyn(){
 
 /* ---------- radar ---------- */
 function radarView(){const R=jobs().filter(j=>RADAR.includes(j.stage)).sort((a,b)=>(scoreOf(b)??-1)-(scoreOf(a)??-1));
-  const groups=[['Top matches · 90+',x=>x>=90],['Strong matches · 80–89',x=>x>=80&&x<90],['Worth a look · 70–79',x=>x>=70&&x<80],['Stretch roles · 60–69',x=>x>=60&&x<70],['Below 60',x=>x!=null&&x<60],['Not scored yet',x=>x==null]];
-  return `<section data-view="radar"><div class="hello"><div><h1>Radar</h1><p>Start with the closest matches. Preparing a draft won’t send it.</p></div><button class="btn" data-act="findroles">${ico('radar')} Find roles now</button></div>
+  const groups=[['Top matches',x=>x>=90],['Strong matches',x=>x>=80&&x<90],['Worth a look',x=>x>=70&&x<80],['Stretch roles',x=>x>=60&&x<70],['Long shots',x=>x!=null&&x<60],['Not scored yet',x=>x==null]];
+  return `<section data-view="radar"><div class="hello"><div><h1>Radar</h1><p>Closest matches first. Nothing gets sent from here.</p></div><button class="btn" data-act="findroles">${ico('radar')} Find roles now</button></div>
   ${R.length?groups.map(([t,f])=>{const L=R.filter(j=>f(scoreOf(j)));return L.length?`<div class="sec"><h2>${t}<span class="faint small">${L.length}</span></h2><div class="jobs">${L.map(j=>jobCard(j,`<span style="display:flex;gap:6px"><button class="btn sm pri" data-act="prep:${esc(j.id)}">Prepare</button><button class="btn sm ghost" data-act="arch:${esc(j.id)}" aria-label="Archive ${esc(j.title)}" title="Archive">×</button></span>`)).join('')}</div></div>`:''}).join(''):empty('Radar is empty','Find a role by title or add a job link above.')}
-  <p class="small faint" style="margin-top:24px">Scores are Hyro's own prioritization, weighted: skills 25, experience 20, pay 15, direction 10, freshness 10, education 10, location 5, referral 5. They are not an employer's ATS score or a prediction of an interview.</p></section>`}
+  <details class="more"><summary>How scores work</summary><p class="small muted">Out of 100: skills 25, experience 20, pay 15, direction 10, freshness 10, education 10, location 5, referral 5. This is Hyro's own ranking, not an employer's ATS score or a prediction of an interview.</p></details></section>`}
 
 /* ---------- pipeline ---------- */
-function pipeShell(){return `<section data-view="pipeline"><div class="hello"><div><h1>Pipeline</h1><p>See what’s in progress and what needs a follow-up.</p></div></div>
+function pipeShell(){return `<section data-view="pipeline"><div class="hello"><div><h1>Pipeline</h1></div></div>
   <div class="toolbar"><input class="search" id="pq" placeholder="Search company, role, note…" value="${esc(S.q)}" aria-label="Search pipeline"><div class="chips"><button class="chip" aria-pressed="${S.pipe==='board'}" data-pipe="board">Board</button><button class="chip" aria-pressed="${S.pipe==='list'}" data-pipe="list">List</button></div><button class="btn sm" data-act="export">${ico('down')} Export CSV</button></div><div id="dyn"></div></section>`}
 function pipeDyn(){const q=S.q.toLowerCase();const L=jobs().filter(j=>!RADAR.includes(j.stage)).filter(j=>!q||[j.company,j.title,j.notes,j.location].join(' ').toLowerCase().includes(q));
   if(!L.length){$('#dyn').innerHTML=q?empty('No matches','Try a shorter title or a company name.'):empty('Your first draft will land here','Choose a role on Radar to get started.')+'<button class="btn pri" data-go="radar">Browse Radar</button>';return}
   if(S.pipe==='board'){$('#dyn').innerHTML=`<div class="board">${BOARD.map(([t,st])=>{const C=L.filter(j=>st.includes(j.stage)).sort((a,b)=>priority(b)-priority(a));return `<div class="col"><h3>${t}<span>${C.length}</span></h3>${C.map(j=>`<div class="mini" role="button" data-open="${esc(j.id)}" tabindex="0"><b>${esc(j.company)}</b>${esc(j.title)}<div class="meta"><span>${scoreOf(j)!=null?'Score '+scoreOf(j):''}</span><span>${j.stage==='verify'?'<span class="tag warn">Verify</span>':j.nextDate?esc(fmtDate(j.nextDate)):''}</span></div></div>`).join('')}</div>`}).join('')}</div>`;return}
-  $('#dyn').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Score</th><th>Pay</th><th>Next step</th></tr></thead><tbody>${L.sort((a,b)=>priority(b)-priority(a)).map(j=>`<tr class="click" data-open="${esc(j.id)}"><td><button class="rowLink" data-open="${esc(j.id)}">${esc(j.company)}</button></td><td>${esc(j.title)}</td><td>${esc(STAGE[j.stage]||j.stage)}</td><td>${scoreOf(j)??''}</td><td>${esc(j.pay?.text||'')}</td><td>${esc(j.nextStep||'')}${j.nextDate?` <span class="faint">· ${esc(fmtDate(j.nextDate))}</span>`:''}</td></tr>`).join('')}</tbody></table></div>`}
+  $('#dyn').innerHTML=`<div class="scroll"><table class="pipe"><thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Score</th><th>Pay</th><th>Next step</th></tr></thead><tbody>${L.sort((a,b)=>priority(b)-priority(a)).map(j=>`<tr class="click" data-open="${esc(j.id)}"><td><button class="rowLink" data-open="${esc(j.id)}">${esc(j.company)}</button></td><td>${esc(j.title)}</td><td><span class="tag ${j.stage==='ready'||RESP.includes(j.stage)?'acc':j.stage==='verify'?'warn':''}">${esc(STAGE[j.stage]||j.stage)}</span></td><td>${scoreOf(j)??''}</td><td>${esc(G.pay(j.pay?.text))}</td><td><span class="clip" title="${esc(j.nextStep||'')}">${esc(j.nextStep||'')}</span></td></tr>`).join('')}</tbody></table></div>`}
 
 /* ---------- network ---------- */
 const N=window.hyroPeople;
@@ -374,6 +381,7 @@ function renderPerson(id){
   const shared=new Set(common.map(x=>N.plain(x.name)));
   const same=d.dataset.job===S.sel,offset=same?d.querySelector('.dbody')?.scrollTop:0,act=d.contains(document.activeElement)?document.activeElement.dataset.act:'';
   const edit=(k,l)=>`<button class="btn sm ghost" data-act="${k}:${esc(c.id)}">${l}</button>`;
+  const folds=same?openFolds(d):new Set();
   d.dataset.job=S.sel;d.dataset.tab='';
   d.innerHTML=`<div class="dbody person" tabindex="0">
     <div class="banner h${N.hue(c.company)}">${contour(c.company)}<button class="x" data-act="close" aria-label="Close">×</button></div>
@@ -400,6 +408,7 @@ function renderPerson(id){
     ${near.length?`<section><h3>Also at ${esc(c.company)}</h3><div class="near">${near.map(x=>`<button data-person="${esc(x.id)}">${face(x.name)}<b>${esc(x.name)}</b><small>${esc(x.title||'')}</small></button>`).join('')}</div></section>`:''}
     <details class="fix"><summary>Correct or remove</summary><div class="field"><label for="cst">Where you stand</label><select class="inp" id="cst" data-cstat="${esc(c.id)}">${CSTAT.map(s=>`<option ${s===c.status?'selected':''}>${s}</option>`).join('')}</select></div><div class="cta">${c.status==='Not now'?'':`<button class="btn sm" data-act="cset:${esc(c.id)}:Not now">Pause for now</button>`}<button class="btn sm" data-act="rmperson:${esc(c.id)}">Remove from network</button></div></details>
   </div>`;
+  reopen(d,folds);
   d.querySelector('.dbody').scrollTop=offset||0;
   if(act)d.querySelector(`[data-act="${CSS.escape(act)}"]`)?.focus({preventScroll:true});
 }
@@ -472,22 +481,22 @@ function jobPeople(j){
 
 /* ---------- interviews ---------- */
 function ivView(){const L=jobs().filter(j=>INTV.includes(j.stage)||j.stage==='offer');
-  return `<section data-view="interviews"><div class="hello"><div><h1>Interviews</h1><p>Pick a role to practise likely questions and plan what to ask.</p></div></div>
+  return `<section data-view="interviews"><div class="hello"><div><h1>Interviews</h1><p>Pick a role to practise for.</p></div></div>
   ${L.length?`<div class="jobs">${L.map(j=>jobCard(j,`<button class="btn sm pri" data-act="prepack:${esc(j.id)}">${j.prep?'Open prep':'Build prep pack'}</button>`)).join('')}</div>`:empty('No interviews yet','Change a role’s status in Pipeline when an interview lands.')+`<div class="cta" style="justify-content:center"><button class="btn" data-act="practice">${ico('talk')} Practise on your top application</button></div>`}</section>`}
 
 /* ---------- insights ---------- */
 function insView(){const J=jobs();const built=J.filter(j=>!RADAR.includes(j.stage)),sent=J.filter(j=>SENT.includes(j.stage)),resp=J.filter(j=>RESP.includes(j.stage)),iv=J.filter(j=>['interviewing','final','offer','accepted'].includes(j.stage)),off=J.filter(j=>['offer','accepted'].includes(j.stage));
   const mx=Math.max(1,J.length);const bar=(l,n,sub='')=>`<div class="barrow"><span>${l}</span><div class="track"><div class="fill" style="width:${n/mx*100}%"></div></div><span class="v">${n}${sub}</span></div>`;
   const grp=k=>{const m={};J.filter(j=>!RADAR.includes(j.stage)).forEach(j=>{const g=k(j)||'Unknown';m[g]=m[g]||{n:0,s:0,r:0};m[g].n++;if(SENT.includes(j.stage))m[g].s++;if(RESP.includes(j.stage))m[g].r++});return Object.entries(m).sort((a,b)=>b[1].n-a[1].n)};
-  const tbl=(t,rows)=>`<div class="card"><h2>${t}</h2><div class="scroll"><table><thead><tr><th></th><th>Built</th><th>Sent</th><th>Replies</th></tr></thead><tbody>${rows.map(([g,v])=>`<tr><td>${esc(g)}</td><td>${v.n}</td><td>${v.s}</td><td>${v.r}</td></tr>`).join('')}</tbody></table></div></div>`;
+  const tbl=(t,rows)=>rows.every(([g])=>g==='Unknown')?'':`<div class="card"><h2>${t}</h2><div class="scroll"><table><thead><tr><th></th><th>Built</th><th>Sent</th><th>Replies</th></tr></thead><tbody>${rows.map(([g,v])=>`<tr><td>${esc(g)}</td><td>${v.n}</td><td>${v.s}</td><td>${v.r}</td></tr>`).join('')}</tbody></table></div></div>`;
   const lag=sent.filter(j=>j.appliedAt&&j.createdAt).map(j=>dayDiff(String(j.createdAt).slice(0,10),String(j.appliedAt).slice(0,10)));const avg=lag.length?Math.round(lag.reduce((a,b)=>a+b,0)/lag.length):null;
   const rv=S.reviews[0];const fb=S.feedback.slice(0,12);
   if(!J.length&&!rv)return `<section data-view="insights"><div class="hello"><h1>Insights</h1></div>${empty('A blank slate','Add your first role to start tracking replies.')}<button class="btn pri" data-act="addjob">Add a job</button></section>`;
-  return `<section data-view="insights"><div class="hello"><div><h1>${sent.length?`${resp.length} repl${resp.length===1?'y':'ies'} from ${sent.length} application${sent.length===1?'':'s'}`:'Insights start with your first submissions'}</h1><p>${avg!=null?`Packages wait ${avg} day${avg===1?'':'s'} on average before you submit. `:''}Compare replies by role and source.</p></div></div>
+  return `<section data-view="insights"><div class="hello"><div><h1>${sent.length?`${resp.length} repl${resp.length===1?'y':'ies'} from ${sent.length} application${sent.length===1?'':'s'}`:'Insights start with your first submissions'}</h1><p>${avg!=null&&avg>0?`Packages wait ${avg} day${avg===1?'':'s'} on average before you submit.`:''}</p></div></div>
   <div class="card"><h2>Search progress</h2><div class="bars">${bar('Opportunities',J.length)}${bar('Packages built',built.length)}${bar('Submitted',sent.length)}${bar('Recruiter replies',resp.length)}${bar('Interviews',iv.length)}${bar('Offers',off.length)}</div></div>
   <div class="two" style="margin-top:14px">${tbl('By role family',grp(j=>FAMILY[j.family]||j.family))}${tbl('By source',grp(j=>j.source))}</div>
-  <div class="sec"><h2>This week’s review</h2>${rv?`<div class="card"><p class="faint small" style="margin-top:0">${esc(fmtDate(rv.at))}</p>${['working','under','change','next'].map(k=>rv[k]?`<p><b>${{working:'Working',under:'Underperforming',change:'What should change',next:'What Hyro will do differently'}[k]}:</b> ${esc(rv[k])}</p>`:'').join('')}</div>`:`<div class="empty">The first review lands on ${esc(fmtDate(addDays(S.settings?.missionStart||today(),7)))}: what's working, what isn't, and what Hyro changes.</div>`}</div>
-  <div class="sec"><h2>You said → Hyro changed <button class="btn sm" data-act="feedback">Give feedback</button></h2>${fb.length?`<div class="scroll"><table class="stack"><thead><tr><th>When</th><th>You said</th><th>Status</th><th>What changed</th></tr></thead><tbody>${fb.map(f=>`<tr><td class="faint">${esc(fmtDate(f.at))}</td><td>${esc(f.text)}</td><td><span class="tag ${f.status==='done'?'ok':f.status==='planned'?'info':''}">${esc({new:'New',planned:'Planned',done:'Done',wont:'Not doing'}[f.status]||'New')}</span></td><td class="small">${esc(f.response||'')}</td></tr>`).join('')}</tbody></table></div>`:empty('No feedback yet','Hit Feedback any time. Every note is read at the start of each work session and the app is improved from it.')}</div></section>`}
+  <div class="sec"><h2>This week’s review</h2>${rv?`<div class="card"><p class="faint small" style="margin-top:0">${esc(fmtDate(rv.at))}</p>${['working','under','change','next'].map(k=>rv[k]?`<p><b>${{working:'Working',under:'Underperforming',change:'What should change',next:'What Hyro will do differently'}[k]}:</b> ${esc(rv[k])}</p>`:'').join('')}</div>`:`<p class="muted">Your first one arrives ${esc(fmtDate(addDays(S.settings?.missionStart||today(),7)))}.</p>`}</div>
+  <div class="sec"><h2>Your feedback <button class="btn sm" data-act="feedback">Give feedback</button></h2>${fb.length?`<div class="scroll"><table class="stack"><thead><tr><th>When</th><th>You said</th><th>Status</th><th>What changed</th></tr></thead><tbody>${fb.map(f=>`<tr><td class="faint">${esc(fmtDate(f.at))}</td><td>${esc(f.text)}</td><td><span class="tag ${f.status==='done'?'ok':f.status==='planned'?'info':''}">${esc({new:'New',planned:'Planned',done:'Done',wont:'Not doing'}[f.status]||'New')}</span></td><td class="small">${esc(f.response||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">Nothing yet. Tell Hyro what to fix, any time.</p>'}</div></section>`}
 
 /* ---------- job drawer ---------- */
 let drawerTrigger,modalTrigger;
@@ -536,31 +545,40 @@ function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.sl
   const offset=same?previous?.scrollTop:0;
   const focused=d.contains(document.activeElement)?document.activeElement.dataset.act:null;
   const completed=same?d.querySelectorAll('.steps .done').length:0;
+  const folds=same?openFolds(d):new Set();
   d.dataset.job=j.id;d.dataset.tab=S.tab;
   let body='';
   if(busy||(j.progress&&!(j.progress.done||[]).includes('queue')&&j.progress.error)){body=`<h3 style="font-size:17px">${busy?'Hyro is working on this':'Paused partway'}</h3><p class="muted small">${busy?'Hyro works on the server. Each step saves as it finishes, so you can close this, even your phone, and come back.':'Progress is saved. Pick up where it stopped.'}</p>${stepsHtml(j)}${!busy?`<div class="cta"><button class="btn pri" data-act="resume:${esc(j.id)}">Continue</button></div>`:''}<hr style="border:0;border-top:1px solid var(--line);margin:22px 0">`}
-  if(S.tab==='overview'){const sc=j.score?.parts;const why=j.score?.why||{};
+  if(S.tab==='overview'){const sc=j.score?.parts,why=j.score?.why||{},R=j.requirements||[],gaps=R.filter(r=>r.status==='gap'),near=R.filter(r=>r.status==='transferable').length,ok=R.length-gaps.length-near;
+    const req=r=>`<div class="req"><i class="${esc(r.status==='proven'?'met':r.status)}"></i><div>${esc(r.text)}${r.kind==='must'?' <span class="tag">Must have</span>':''}<small>${esc(r.evidence||'')}</small></div></div>`;
+    const facts=[['Pay',G.pay(j.pay?.text)],['Where',G.place(j.location)],['Next',j.nextStep?G.first(j.nextStep)+(j.nextDate>=today()?', '+fmtDate(j.nextDate):''):'']].filter(r=>r[1]);
+    const all=[['Pay',j.pay?.text],['Location',j.location],['Work mode',j.workMode],['Type',j.employmentType],['Posted',j.postedAt?fmtDate(j.postedAt):''],['Closes',j.closingDate],['Req ID',j.reqId],['Source',j.source],['Next step',j.nextStep]].filter(r=>r[1]);
     body+=`${progressLine(j.stage)}
-    ${s!=null?`<div class="fitPanel"><strong style="--fit:${Math.max(0,Math.min(100,s))}%"><span>${esc(s)}</span></strong><div><b>${s>=80?'Strong match':s>=60?'Worth a look':'Stretch role'}</b><br>Hyro fit score out of 100</div></div>`:''}
-    ${j.summary?`<h3>What you’d do</h3><p>${esc(j.summary)}</p>`:''}
-    <div class="two">${j.angle?`<div class="card soft"><b>Lead with this</b><p class="small" style="margin:6px 0 0">${esc(j.angle)}</p></div>`:''}${j.risk?`<div class="card soft"><b>Check before applying</b><p class="small" style="margin:6px 0 0">${esc(j.risk)}</p></div>`:''}</div>
-    ${j.eligibility?.knockouts?.length?`<div class="sec"><h2 style="font-size:17px">Eligibility <span class="tag ${j.eligibility.status==='blocked'?'bad':j.eligibility.status==='check'?'warn':'ok'}">${j.eligibility.status==='blocked'?'Blocker':j.eligibility.status==='check'?'Check':'Clear'}</span></h2>${j.eligibility.knockouts.map(k=>`<div class="req"><i class="${k.severity==='blocker'?'gap':'transferable'}"></i><div>${esc(k.text)}</div></div>`).join('')}</div>`:''}
-    <div class="sec"><h2 style="font-size:17px">Score ${s??'–'} / 100 <span class="faint small" style="font-weight:400">${sc?'Hyro\'s prioritization, not an ATS score':j.fit10?'From the earlier 1–10 assessment. Re-evaluate for a breakdown.':''}</span></h2>
-    ${sc?`<div class="bars">${Object.keys(WEIGHTS).map(k=>`<div class="barrow" title="${esc(why[k]||'')}"><span>${WLABEL[k]}</span><div class="track"><div class="fill" style="width:${Math.round((sc[k]||0)/WEIGHTS[k]*100)}%;background:${(sc[k]||0)/WEIGHTS[k]<.5?'var(--warn)':'var(--ink)'}"></div></div><span class="v">${Math.round(sc[k]||0)}/${WEIGHTS[k]}</span></div>`).join('')}</div>${Object.keys(why).length?`<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Why these numbers</summary>${Object.entries(why).map(([k,v])=>`<p class="small" style="margin:6px 0"><b>${esc(WLABEL[k]||k)}:</b> ${esc(v)}</p>`).join('')}</details>`:''}`:`<button class="btn sm" data-act="evaluate:${esc(j.id)}" ${busy?'disabled':''}>Evaluate with Hyro</button>`}</div>
-    ${j.requirements?.length?`<div class="sec"><h2 style="font-size:17px">Requirements vs your evidence</h2>${j.requirements.map(r=>`<div class="req"><i class="${esc(r.status)}"></i><div>${esc(r.text)} <span class="tag ${r.kind==='must'?'':'info'}">${r.kind==='must'?'Must':'Nice'}</span><small>${esc(r.evidence||'')}</small></div></div>`).join('')}<p class="small faint">Green: proven by your fact bank · Blue: transferable · Red: gap</p></div>`:''}
-    ${j.keywords?.length?`<div class="sec"><h2 style="font-size:17px">Keywords</h2><div class="chips">${j.keywords.map(k=>`<span class="tag">${esc(k)}</span>`).join('')}</div></div>`:''}
-    <div class="sec"><h2 style="font-size:17px">Details</h2><table><tbody>${[['Pay',j.pay?.text],['Location',j.location],['Work mode',j.workMode],['Type',j.employmentType],['Posted',j.postedAt?fmtDate(j.postedAt):'Unknown'],['Closes',j.closingDate],['Req ID',j.reqId],['Source',j.source],['Next step',[j.nextStep,j.nextDate&&fmtDate(j.nextDate)].filter(Boolean).join(' · ')]].filter(r=>r[1]).map(([a,b])=>`<tr><td class="muted" style="width:120px">${a}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table>${j.notes?`<div class="note">${esc(j.notes)}</div>`:''}</div>`}
+    ${s!=null?`<div class="fitPanel"><strong style="--fit:${Math.max(0,Math.min(100,s))}%"><span>${esc(s)}</span></strong><div><b>${s>=80?'Strong match':s>=60?'Worth a look':'Stretch role'}</b>${R.length?`<br>You meet ${ok} of ${R.length} requirements${near?`, and ${near} more ${near===1?'is':'are'} close`:''}`:''}</div></div>`:''}
+    ${facts.length?`<dl class="glance">${facts.map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`:''}
+    ${j.eligibility?.knockouts?.length?`<div class="sec"><h3>${j.eligibility.status==='blocked'?'This could rule you out':'Check you’re eligible'}</h3>${j.eligibility.knockouts.map(k=>`<div class="req"><i class="${k.severity==='blocker'?'gap':'transferable'}"></i><div>${esc(k.text)}</div></div>`).join('')}</div>`:''}
+    ${j.summary?`<div class="sec"><h3>What you’d do</h3><p>${esc(j.summary)}</p></div>`:''}
+    ${j.angle?`<div class="sec"><h3>Lead with this</h3><p>${esc(j.angle)}</p></div>`:''}
+    ${j.risk?`<div class="sec"><h3>Watch for</h3><p>${esc(j.risk)}</p></div>`:''}
+    ${j.notes?`<div class="sec"><h3>Good to know</h3>${notesHtml(j.notes)}</div>`:''}
+    ${gaps.length?`<div class="sec"><h3>${gaps.length===1?'One gap':gaps.length+' gaps'}</h3>${gaps.map(req).join('')}</div>`:''}
+    <div class="folds">
+    ${ok+near>0?`<details><summary>What you bring <small>${ok+near}</small></summary>${R.filter(r=>r.status!=='gap').map(req).join('')}</details>`:''}
+    ${sc?`<details><summary>How the score adds up</summary><div class="bars">${Object.keys(WEIGHTS).map(k=>`<div class="barrow"><span>${WLABEL[k]}</span><div class="track"><div class="fill" style="width:${Math.round((sc[k]||0)/WEIGHTS[k]*100)}%;background:${(sc[k]||0)/WEIGHTS[k]<.5?'var(--warn)':'var(--ink)'}"></div></div><span class="v">${Math.round(sc[k]||0)}/${WEIGHTS[k]}</span></div>`).join('')}</div>${Object.entries(why).map(([k,v])=>v?`<p class="small"><b>${esc(WLABEL[k]||k)}:</b> ${esc(v)}</p>`:'').join('')}<p class="small muted">Hyro's own ranking, not an employer's ATS score.</p></details>`:''}
+    ${j.keywords?.length?`<details><summary>Keywords <small>${j.keywords.length}</small></summary><div class="chips">${j.keywords.map(k=>`<span class="tag">${esc(k)}</span>`).join('')}</div></details>`:''}
+    ${all.length?`<details><summary>Full details</summary><table><tbody>${all.map(([a,b])=>`<tr><td class="muted" style="width:110px">${a}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table></details>`:''}
+    </div>${sc?'':`<button class="btn sm" data-act="evaluate:${esc(j.id)}" ${busy?'disabled':''}>${s!=null?'Score it again':'Score this job'}</button>`}`}
   if(S.tab==='docs'){const c=j.content,f=j.files||{};
     body+=`<div class="cta" style="margin-top:0">${c?`<button class="btn" data-act="docx:resume:${esc(j.id)}">${ico('down')} Resume .docx</button><button class="btn" data-act="docx:letter:${esc(j.id)}">${ico('down')} Cover letter .docx</button>`:''}${safe(f.resumePdf)?`<a class="btn" href="${esc(safe(f.resumePdf))}" target="_blank" rel="noopener">${ico('doc')} Resume PDF</a>`:''}${safe(f.letterPdf)?`<a class="btn" href="${esc(safe(f.letterPdf))}" target="_blank" rel="noopener">${ico('doc')} Letter PDF</a>`:''}</div>
     ${j.warnings?.length?`<div class="note" style="border-color:var(--warn)"><b>Check before sending:</b> ${j.warnings.map(esc).join(' · ')}</div>`:''}
-    ${c?`<div class="field"><div class="lab">Want a change?</div><div style="display:flex;gap:8px"><input class="inp" id="rev" placeholder="e.g. lead with customer results, shorten the letter, mention my strongest project" aria-label="Change request"><button class="btn dark" data-act="revise:${esc(j.id)}" ${busy?'disabled':''}>Revise</button></div></div>
+    ${c?`<div class="field"><div class="lab">Want a change?</div><div style="display:flex;gap:8px"><input class="inp" id="rev" placeholder="e.g. shorten the letter" aria-label="Change request"><button class="btn dark" data-act="revise:${esc(j.id)}" ${busy?'disabled':''}>Revise</button></div></div>
     <h3 style="margin:22px 0 10px;font-size:16px">Resume</h3>${resumeHtml(c)}<h3 style="margin:26px 0 10px;font-size:16px">Cover letter</h3>${letterHtml(c)}`
-    :(f.resumePdf?`<p class="muted">This package was built outside Hyro, so its documents live as PDFs in your Drive. Rebuild it here to get an editable preview, screening answers and outreach.</p><button class="btn" data-act="prep:${esc(j.id)}" ${busy?'disabled':''}>Rebuild in Hyro</button>`:empty('No documents yet','Prepare the package and Hyro writes both.'))}`}
+    :(f.resumePdf?`<p class="muted">Your PDFs are in Drive. Rebuild them here to edit them and get screening answers.</p><button class="btn" data-act="prep:${esc(j.id)}" ${busy?'disabled':''}>Rebuild in Hyro</button>`:empty('No documents yet','Prepare the package and Hyro writes both.'))}`}
   if(S.tab==='answers'){const A=j.answers||[];body+=A.length?A.map((a,i)=>`<div class="qa"><b>${esc(a.q)}</b><p>${esc(a.a)}</p><div class="row"><button class="btn sm ghost" data-act="cpans:${esc(j.id)}:${i}">${ico('copy')} Copy</button></div></div>`).join('')+`<button class="btn" data-act="cpall:${esc(j.id)}">${ico('copy')} Copy all answers</button>`:empty('No screening answers yet','They are written with the package.')}
   if(S.tab==='people'){const o=j.outreach||{};
     body+=jobPeople(j);
-    if(o.peerAsk||o.followUp)body+=`<h3 style="margin:22px 0 10px;font-size:16px">Messages for later</h3>${[['After a peer accepts: referral ask',o.peerAsk],['After the manager accepts',o.managerAfter],['One follow-up, 5–7 days later',o.followUp]].filter(x=>x[1]).map(([t,m],i)=>`<div class="qa"><b>${t}</b><p>${esc(m)}</p><div class="row"><button class="btn sm ghost" data-act="cptext:${esc(j.id)}:${i}">${ico('copy')} Copy</button></div></div>`).join('')}`}
-  if(S.tab==='prep'&&j.prep){const p=j.prep;body+=`${p.cheat?`<div class="card soft"><b>Cheat sheet</b><p style="white-space:pre-wrap;margin:6px 0 0">${esc(p.cheat)}</p></div>`:''}${p.overview?`<div class="sec"><h2 style="font-size:17px">Company</h2><p>${esc(p.overview)}</p></div>`:''}${(p.talkingPoints||[]).length?`<div class="sec"><h2 style="font-size:17px">Talking points</h2><ul>${p.talkingPoints.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}<div class="sec"><h2 style="font-size:17px">Likely questions</h2>${(p.questions||[]).map(q=>`<div class="qa"><b>${esc(q.q)}</b><p class="muted small">${esc(q.why||'')}</p><p style="margin-top:6px">${esc(q.answer||'')}</p></div>`).join('')}</div>${(p.weaknesses||[]).length?`<div class="sec"><h2 style="font-size:17px">Soft spots and how to answer</h2>${p.weaknesses.map(w=>`<div class="qa"><b>${esc(w.w)}</b><p>${esc(w.response)}</p></div>`).join('')}</div>`:''}${(p.ask||[]).length?`<div class="sec"><h2 style="font-size:17px">Questions to ask them</h2><ul>${p.ask.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}${p.thankYou?`<div class="sec"><h2 style="font-size:17px">Thank-you note</h2><div class="qa"><p>${esc(p.thankYou)}</p><div class="row"><button class="btn sm ghost" data-act="cpty:${esc(j.id)}">${ico('copy')} Copy</button></div></div></div>`:''}`}
+    if(o.peerAsk||o.followUp)body+=`<details class="more"><summary>Saved messages</summary>${[['After a peer accepts: referral ask',o.peerAsk],['After the manager accepts',o.managerAfter],['One follow-up, 5–7 days later',o.followUp]].filter(x=>x[1]).map(([t,m],i)=>`<div class="qa"><b>${t}</b><p>${esc(m)}</p><div class="row"><button class="btn sm ghost" data-act="cptext:${esc(j.id)}:${i}">${ico('copy')} Copy</button></div></div>`).join('')}</details>`}
+  if(S.tab==='prep'&&j.prep){const p=j.prep;body+=`${p.cheat?`<div class="card soft"><b>Cheat sheet</b><p style="white-space:pre-wrap;margin:6px 0 0">${esc(p.cheat)}</p></div>`:''}${p.overview?`<div class="sec"><h2 style="font-size:17px">Company</h2><p>${esc(p.overview)}</p></div>`:''}${(p.talkingPoints||[]).length?`<div class="sec"><h2 style="font-size:17px">Talking points</h2><ul>${p.talkingPoints.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}<div class="sec"><h2 style="font-size:17px">Likely questions</h2>${(p.questions||[]).map(q=>`<details class="ask"><summary>${esc(q.q)}</summary>${q.why?`<p class="muted small">${esc(q.why)}</p>`:''}<p>${esc(q.answer||'')}</p></details>`).join('')}</div>${(p.weaknesses||[]).length?`<div class="sec"><h2 style="font-size:17px">Soft spots and how to answer</h2>${p.weaknesses.map(w=>`<div class="qa"><b>${esc(w.w)}</b><p>${esc(w.response)}</p></div>`).join('')}</div>`:''}${(p.ask||[]).length?`<div class="sec"><h2 style="font-size:17px">Questions to ask them</h2><ul>${p.ask.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}${p.thankYou?`<div class="sec"><h2 style="font-size:17px">Thank-you note</h2><div class="qa"><p>${esc(p.thankYou)}</p><div class="row"><button class="btn sm ghost" data-act="cpty:${esc(j.id)}">${ico('copy')} Copy</button></div></div></div>`:''}`}
   if(S.tab==='timeline'){const T=[...(j.timeline||[])].reverse();body+=T.length?`<ul class="feed">${T.map(t=>`<li><time>${esc(fmtDate(t.at))}</time><span>${esc(t.text)}</span></li>`).join('')}</ul>`:'<p class="muted">No events yet.</p>'}
   const st=j.stage;let foot='';
   if(RADAR.includes(st))foot=`<button class="btn pri" data-act="prep:${esc(j.id)}" ${busy?'disabled':''}>Prepare package</button><button class="btn" data-act="arch:${esc(j.id)}">Archive</button>`;
@@ -570,9 +588,10 @@ function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.sl
   else if(st==='ready')foot=`${safe(j.applyUrl||j.url)?`<a class="btn" href="${esc(safe(j.applyUrl||j.url))}" target="_blank" rel="noopener">${ico('ext')} Open posting</a>`:''}<button class="btn" data-act="fill:${esc(j.id)}">${ico('form')} Fill with Hyro</button><button class="btn pri" data-act="submitted:${esc(j.id)}">${ico('check')} I submitted it</button>`;
   else if(st==='verify')foot=`<button class="btn pri" data-act="submitted:${esc(j.id)}">Confirm it went through</button>`;
   foot+=`<span style="flex:1"></span><select class="inp" style="width:auto;min-height:44px;padding:6px 10px" data-stage="${esc(j.id)}" aria-label="Status">${STAGES.map(([k,l])=>`<option value="${k}" ${k===st?'selected':''}>${l}</option>`).join('')}</select>${!CLOSED.includes(st)&&!SENT.includes(st)?`<button class="btn ghost" data-act="snooze:${esc(j.id)}">Snooze</button>`:''}`;
-  d.innerHTML=`<div class="dhead"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="co">${esc(j.company)}${safe(j.url)?` · <a href="${esc(safe(j.url))}" target="_blank" rel="noopener" class="faint">posting ↗</a>`:''}</div><h2>${esc(j.title)}</h2><div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${s!=null?`<span class="tag ${s>=80?'acc':''}">Score ${s}</span>`:''}${payTag(j)}<span class="tag">${esc(STAGE[st]||st)}</span>${j.family?`<span class="tag">${esc(FAMILY[j.family]||j.family)}</span>`:''}</div></div><button class="x" data-act="close" aria-label="Close">×</button></div>
+  d.innerHTML=`<div class="dhead"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="co">${esc(j.company)}${safe(j.url)?` <a href="${esc(safe(j.url))}" target="_blank" rel="noopener" class="faint">See posting</a>`:''}</div><h2>${esc(j.title)}</h2><div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${s!=null&&S.tab!=='overview'?`<span class="tag ${s>=80?'acc':''}">Score ${s}</span>`:''}${payTag(j)}<span class="tag">${esc(STAGE[st]||st)}</span>${j.family?`<span class="tag">${esc(FAMILY[j.family]||j.family)}</span>`:''}</div></div><button class="x" data-act="close" aria-label="Close">×</button></div>
   <div class="tabs" role="tablist" aria-label="Job sections">${tabs.map(([k,l])=>`<button class="tab" role="tab" id="section-${k}" aria-controls="jobPanel" tabindex="${S.tab===k?0:-1}" aria-selected="${S.tab===k}" data-act="tab:${k}">${l}</button>`).join('')}</div></div>
   <div class="dbody" id="jobPanel" role="tabpanel" tabindex="0" aria-labelledby="section-${S.tab}">${body}</div><div class="dfoot">${foot}</div>`;
+  reopen(d,folds);
   d.querySelector('.dbody').scrollTop=offset||0;
   const tab=d.querySelector('[aria-selected=true]');
   if(tab)d.querySelector('.tabs').scrollLeft=tab.offsetLeft-18;
@@ -597,14 +616,14 @@ function focusView(){
   return `<section data-view="focus" class="focus">
     <div class="focusTop"><span class="eyebrow">Focus mode</span><button class="btn ghost" data-go="home">Exit <span class="kbd">Esc</span></button></div>
     <h1>One thing at a time.</h1>
-    <p class="muted">${review?'Check the documents before you approve them.':'Your documents are ready. Check the form before you send it.'}</p>
+    <p class="muted">${review?'Read it, then approve it.':'Your documents are ready to send.'}</p>
     <div class="sheet" data-stack="${Math.min(2,q.length-fi-1)}">
       <div class="meter"><i style="width:${100*(fi+1)/q.length}%"></i></div>
       <div class="eyebrow">${fi+1} / ${q.length} · ${review?'Review':'Ready to submit'}</div>
       <h2>${esc(j.title)}</h2>
-      <div class="identity">${companyMark(j.company)}<div><b>${esc(j.company)}</b><small>${esc([j.location,j.pay?.text,scoreOf(j)!=null?'Fit '+scoreOf(j)+'/100':''].filter(Boolean).join(' · '))}</small></div></div>
-      ${j.angle||j.notes?`<p>${esc(j.angle||j.notes)}</p>`:''}
-      ${j.nextStep?`<p class="muted">${esc(j.nextStep)}</p>`:''}
+      <div class="identity">${companyMark(j.company)}<div><b>${esc(j.company)}</b><small>${esc([G.place(j.location),G.pay(j.pay?.text),scoreOf(j)!=null?'Fit '+scoreOf(j):''].filter(Boolean).join(' · '))}</small></div></div>
+      ${j.nextStep?`<p>${esc(G.first(j.nextStep))}</p>`:''}
+      ${j.angle||j.notes?`<p class="muted">${esc(G.first(j.angle||j.notes))}</p>`:''}
       <div class="cta">${review?`<button class="btn pri" data-act="reviewdocs:${id}">Review documents ${ico('arrow')}</button>`:''}
         ${url?`<a class="btn ${review?'ghost':'pri'}" href="${esc(url)}" target="_blank" rel="noopener">${ico('ext')} Open application</a>`:''}
         <button class="btn ${review?'ghost':url?'':'pri'}" data-act="fill:${id}">${ico('form')} Fill with Hyro</button>
@@ -633,28 +652,28 @@ function closeModal(){
 function openOnboarding(){location.href='/onboarding'}
 
 function openSettings(){const st=S.settings||{},A=st.automations||[];const SC={planned:['Planned',''],configured:['Configured','info'],running:['Running','ok'],completed:['Completed','ok'],blocked:['Blocked','warn'],failed:['Failed','bad'],awaiting:['Awaiting your OK','warn']};
-  openModal(`<h2>Autopilot</h2><p class="muted" style="margin-top:0">What Hyro does on its own, and what always waits for you.</p>
+  openModal(`<h2>Autopilot</h2>
   <div class="field"><div class="lab">Mode</div><div class="chips">${[['manual','Manual'],['assisted','Assisted'],['autopilot','Autopilot']].map(([k,l])=>`<button class="chip" aria-pressed="${(st.mode||'assisted')===k}" data-act="setmode:${k}">${l}</button>`).join('')}</div>
-  <p class="hint" style="margin-top:8px">${{manual:'Hyro prepares packages and outreach. You submit everything yourself.',assisted:'Hyro prepares everything and fills supported application forms in a sealed cloud browser, then stops for your yes before each Submit.',autopilot:'Hyro may submit without asking, but only on portals it lists as approved for unattended submission and only within your rules. No portal is approved yet, so today Autopilot still asks before every Submit. Turning it on needs your authenticator code.'}[st.mode||'assisted']}</p></div>
-  <div class="field" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div class="lab" style="margin:0">Pause everything</div><p class="hint" style="margin:4px 0 0">Background runs check this switch first and stop.</p></div><button class="switch" role="switch" aria-checked="${!!st.paused}" data-act="pause2" aria-label="Pause"></button></div>
-  <div class="two"><div class="field"><label for="s_limit">Packages to prepare per day</label><input class="inp" id="s_limit" type="number" min="0" max="25" value="${esc(st.dailyLimit??5)}"></div><div class="field"><label for="s_thr">Auto-prepare jobs scoring at least</label><input class="inp" id="s_thr" type="number" min="50" max="100" value="${esc(st.threshold??75)}"></div></div>
-  <div class="field"><label for="s_start">Mission start date</label><input class="inp" id="s_start" type="date" value="${esc(st.missionStart||today())}"></div>
+  <p class="hint" style="margin-top:8px">${{manual:'Hyro prepares everything. You submit it yourself.',assisted:'Hyro prepares everything and fills supported forms, then waits for your yes before each Submit.',autopilot:'Hyro may submit without asking, only on approved portals and within your rules. No portal is approved yet, so it still asks every time. Needs your authenticator code.'}[st.mode||'assisted']}</p></div>
+  <div class="field" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div class="lab" style="margin:0">Pause everything</div><p class="hint" style="margin:4px 0 0">Stops all background work.</p></div><button class="switch" role="switch" aria-checked="${!!st.paused}" data-act="pause2" aria-label="Pause"></button></div>
+  <div class="two"><div class="field"><label for="s_limit">Applications to prepare a day</label><input class="inp" id="s_limit" type="number" min="0" max="25" value="${esc(st.dailyLimit??5)}"></div><div class="field"><label for="s_thr">Only if they score at least</label><input class="inp" id="s_thr" type="number" min="50" max="100" value="${esc(st.threshold??75)}"></div></div>
+  <div class="field"><label for="s_start">Search started on</label><input class="inp" id="s_start" type="date" value="${esc(st.missionStart||today())}"></div>
   <button class="btn" data-act="saveset">Save settings</button>
-  <div class="sec"><h2 style="font-size:17px">Automation health</h2>${A.length?A.map(a=>{const [l,c]=SC[a.status]||[a.status,''];return `<div class="strip"><div class="t"><b>${esc(a.name)}</b><span>${esc(a.note||'')}${a.last?' · last run '+esc(ago(a.last)):''}</span></div><span class="tag ${c}">${esc(l)}</span></div>`}).join(''):'<p class="muted small">No automations recorded yet.</p>'}
-  ${S.runs.length?`<details style="margin-top:12px"><summary class="small muted" style="cursor:pointer">Execution log (${S.runs.length})</summary><ul class="feed">${S.runs.slice(0,30).map(r=>`<li><time>${esc(ago(r.at))}</time><span><b>${esc(r.kind||'run')}</b> · ${esc(r.status||'')} · ${esc(r.summary||'')}</span></li>`).join('')}</ul></details>`:''}</div>
+  <details class="more"><summary>What’s running <small>${A.filter(a=>a.status==='running'||a.status==='completed').length} of ${A.length}</small></summary>${A.length?A.map(a=>{const [l,c]=SC[a.status]||[a.status,''];return `<div class="strip"><div class="t"><b>${esc(a.name)}</b><span>${esc(a.note||'')}${a.last?' · last run '+esc(ago(a.last)):''}</span></div><span class="tag ${c}">${esc(l)}</span></div>`}).join(''):'<p class="muted small">No automations recorded yet.</p>'}
+  ${S.runs.length?`<details style="margin-top:12px"><summary class="small muted" style="cursor:pointer">Execution log (${S.runs.length})</summary><ul class="feed">${S.runs.slice(0,30).map(r=>`<li><time>${esc(ago(r.at))}</time><span><b>${esc(r.kind||'run')}</b> · ${esc(r.status||'')} · ${esc(r.summary||'')}</span></li>`).join('')}</ul></details>`:''}</details>
   <div class="sec"><h2 style="font-size:17px">Your data</h2><div class="cta" style="margin-top:0"><button class="btn" data-act="backup">${ico('down')} Download everything</button><button class="btn" data-act="export">${ico('down')} Export applications (CSV)</button><button class="btn" data-act="onboard">Edit profile and preferences</button><label class="btn" role="button" tabindex="0">Import a Hyro backup<input type="file" id="impfile" accept="application/json,.json" hidden></label><span id="inst"></span></div></div>
   <div class="sec"><h2 style="font-size:17px">Account and security</h2><p class="muted small" style="margin-top:0">${esc(S.meta.user?.email||'')} · ${S.meta.user?.mfa?'Authenticator on':'<b>Authenticator not set up</b>'}</p><div class="cta" style="margin-top:0"><a class="btn" href="/settings/security">Security, devices and account</a><a class="btn" href="/settings/connect">Connected portals</a><a class="btn ghost" href="/legal/privacy" target="_blank">Privacy</a><form method="post" action="/auth/signout" style="display:inline"><button class="btn ghost">Sign out</button></form></div></div>
   <div class="cta"><button class="btn ghost" data-act="mclose">Close</button></div>`);
   if(installPrompt){const e=$('#inst');if(e)e.innerHTML='<button class="btn" data-act="install">Install the app</button>'}}
 
-function openFeedback(jobId){openModal(`<h2>Make Hyro better</h2><p class="muted" style="margin-top:0">What's annoying, missing, wrong, or great? Every note is read at the start of each work session and the app is changed from it. You'll see what changed under Insights.</p>
+function openFeedback(jobId){openModal(`<h2>Make Hyro better</h2><p class="muted" style="margin-top:0">What’s annoying, missing or great? You’ll see what changed under Insights.</p>
   <div class="chips" id="fbarea">${['Something broke','Too much work for me','Documents','Outreach','Job matches','Idea','Love this'].map((a,i)=>`<button class="chip" aria-pressed="${i===0?'false':'false'}" data-fba="${esc(a)}">${a}</button>`).join('')}</div>
   <div class="field"><textarea class="inp" id="fbtext" placeholder="Say it however it comes out."></textarea></div>
   <div class="cta"><button class="btn pri" data-act="fbsave${jobId?':'+esc(jobId):''}">Send to Hyro</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)}
 async function saveFB(jobId){const t=$('#fbtext')?.value.trim();if(!t){toast('Write a few words first');return}const area=[...document.querySelectorAll('[data-fba][aria-pressed=true]')].map(b=>b.dataset.fba);
   try{await db.doc('feedback/'+uid()).set({at:nowISO(),text:t,area,view:S.view,jobId:jobId||S.sel||null,status:'new'});closeModal();toast('Got it. Hyro will act on this.');usage('feedback')}catch(e){toast('Could not save feedback')}}
 
-function openEvidence(id){const j=S.jobs.get(id);openModal(`<h2>Submitted to ${esc(j.company)}?</h2><p class="muted" style="margin-top:0">Hyro only marks an application submitted when there's evidence. How do you know it went through?</p>
+function openEvidence(id){const j=S.jobs.get(id);openModal(`<h2>Submitted to ${esc(j.company)}?</h2><p class="muted" style="margin-top:0">How do you know it went through?</p>
   <div class="chips" style="flex-direction:column;align-items:stretch">${[['page','I saw the confirmation page'],['email','I got a confirmation email'],['unsure','Not sure it went through']].map(([k,l],i)=>`<button class="chip" style="text-align:left;padding:11px 14px;font-size:15px" aria-pressed="${i===0}" data-ev="${k}">${l}</button>`).join('')}</div>
   <div class="field"><label for="evtxt">Confirmation number or note (optional)</label><input class="inp" id="evtxt"></div>
   <div class="cta"><button class="btn pri" data-act="evsave:${esc(id)}">Save</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)}
@@ -706,7 +725,7 @@ function openApproval(id){const p=(S.approvals||[]).find(x=>x.id===id);if(!p){to
   ${qs.length?'</details>':''}
   ${pay.screenshot?`<p><a class="btn sm" href="/api/evidence?path=${encodeURIComponent(pay.screenshot)}" target="_blank" rel="noopener">${ico('img')} See what Hyro filled</a></p>`:''}
   ${qs.map((q,i)=>`<div class="field"><label for="apq${i}">${esc(q.label)}${q.sensitive?' <span class="tag warn">Only you can answer</span>':''}</label><input class="inp" id="apq${i}" data-q="${esc(q.label)}" autocomplete="off"></div>`).join('')}
-  ${qs.length?'<p class="hint">Answers are saved to your answer library and reused on future forms. Leave a question empty to skip that application step.</p>':''}
+  ${qs.length?'<p class="hint">Hyro reuses your answer on future forms. Leave it empty to skip.</p>':''}
   <div class="cta">${p.kind==='submit_application'&&pay.mode!=='manual'?`<button class="btn pri" data-act="apvgo:${esc(p.id)}">${ico('send')} Approve and submit</button>`:p.kind==='missing_answer'?`<button class="btn pri" data-act="apvgo:${esc(p.id)}">Save answers and continue</button>`:`${safe(pay.url)?`<a class="btn pri" href="${esc(safe(pay.url))}" target="_blank" rel="noopener">${ico('ext')} Open the form</a>`:''}${j?`<button class="btn" data-act="submitted:${esc(j.id)}">${ico('check')} I submitted it</button>`:''}`}<button class="btn ghost" data-act="apvno:${esc(p.id)}">${p.kind==='submit_application'?'Not now':'Dismiss'}</button></div>`)}
 async function resolveApproval(id,yes){const p=(S.approvals||[]).find(x=>x.id===id);if(!p)return;const body={decision:yes?'approve':'decline'};
   if(yes&&p.kind==='missing_answer')body.answers=[...document.querySelectorAll('[data-q]')].map(e=>({question:e.dataset.q,answer:e.value.trim()})).filter(x=>x.answer);
@@ -738,7 +757,9 @@ function render(){renderNav();const v=$('#view');
     const current=v.querySelector('.sheet');
     const previous=current?.dataset.job;
     const expanded=current?.querySelector('details')?.open;
+    const folds=v.querySelector(`[data-view=${S.view}]`)?openFolds(v):new Set();
     if(!(v.contains(a)&&a.matches('select,input,textarea')))v.innerHTML=({radar:radarView,interviews:ivView,insights:insView,focus:focusView}[S.view]||homeShell)();
+    if(S.view!=='focus')reopen(v,folds);
     const sheet=v.querySelector('.sheet');
     if(sheet){
       sheet.dataset.job=queue()[fi]?.id;

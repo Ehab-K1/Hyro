@@ -103,12 +103,12 @@
     if (person && person.status !== 'Referred' && !(due && !(person.nextDate && person.nextDate <= today))) {
       const f = first(person.name), a = nextAction(person);
       const title = { 'Request sent': `Did ${f} accept your request?`, Connected: `Say hello to ${person.name}`, Messaged: `Did ${f} write back?`, Replied: `${f} wrote back. Ask for a referral`, 'Referral asked': `Did ${f} refer you?`, 'No reply': `Follow up with ${person.name}` }[person.status] ?? `Connect with ${person.name}`;
-      out.push({ type: 'person', person, title, why: [person.title, person.company].filter(Boolean).join(' at ') + (person.why ? `. ${person.why}.` : ''), label: a.label, act: a.act, arg: a.arg, wait: due });
+      out.push({ type: 'person', person, title, why: [person.title, person.company].filter(Boolean).join(' at '), label: a.label, act: a.act, arg: a.arg, wait: due });
     }
     const via = connectors(contacts).find((e) => !e.askedAt && e.open.length);
     if (via) out.push({ type: 'intro', via, title: `Ask ${via.name} for an introduction`, why: `Knows ${list(via.open.slice(0, 3).map((c) => c.name))} at ${list([...new Set(via.open.map((c) => c.company))])}.` });
     const gap = companies(jobs, contacts).find((e) => !e.people.length && e.jobs.some((j) => ['review', 'ready', 'submitted'].includes(j.stage)));
-    if (gap) { const j = gap.jobs[0]; out.push({ type: 'gap', company: gap, title: `Find someone at ${gap.name}`, why: `Your ${shortRole(j.title)} application is ${{ submitted: 'in', ready: 'ready to submit' }[j.stage] ?? 'nearly ready'} and you have no one there yet.` }); }
+    if (gap) { const j = gap.jobs[0]; out.push({ type: 'gap', company: gap, title: `Find someone at ${gap.name}`, why: `Your ${shortRole(j.title)} application is ${{ submitted: 'in', ready: 'ready to submit' }[j.stage] ?? 'nearly ready'}.` }); }
     return out;
   }
 

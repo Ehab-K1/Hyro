@@ -23,6 +23,9 @@ const jobs = [
  appliedAt:[5,6,7,9].includes(i)?iso(3400):'',nextStep:i===6?'Panel interview at 11 am':'',nextDate:i===6?iso(-1440).slice(0,10):'',
  timeline:[{at:iso(135),text:'Posting verified'},{at:iso(120),text:'Fit scored at '+total+'/100'}]
 }));
+Object.assign(jobs[1],{summary:'',angle:'',risk:'',score:null,requirements:[],keywords:[],pay:{text:'$60K base + $40K commission = $100K OTE, uncapped, plus equity'},location:'Toronto, 40 Example St W · hybrid, 3 days in office (posting says 2; confirm)',nextStep:'Submit on their careers page. The board copy has an old form.',
+ notes:'Posted Dec 11. Asks for 1 to 3 years of onboarding, which you have. Main gap is Salesforce, and the letter says so. Not a sales role; confirm the pay range on the first call. Onboarding kit (https://example.test/kit)\nOther links: https://jobs.example.test/123'});
+Object.assign(jobs[0],{requirements:[...jobs[0].requirements,{text:'Training design',kind:'must',status:'proven',evidence:'Ran weekly sessions for clinic staff.'},{text:'Healthcare software',kind:'preferred',status:'transferable',evidence:'Scheduling tools for clinics.'}]});
 const day=n=>{const d=new Date(+now-n*864e5);return d.toISOString().slice(0,10)};
 const contacts=[
  ['Iris Moss','Implementation Lead','Wrenfield','manager','To send','Leads the team this role joins','j0',['Noor Haddad','Felix Arden'],{location:'Toronto',about:'Runs clinic rollouts across Ontario and trains new specialists.',experience:[{title:'Implementation Lead',org:'Wrenfield',dates:'2023 – Present'},{title:'Onboarding Coordinator',org:'Tern Health',dates:'2020 – 2023'},{title:'Support Associate',org:'Bluebird Software',dates:'2018 – 2020'}],education:[{school:'Lakeview College',credential:'BA, Communications'}],links:[{text:'Panel: getting clinics live in two weeks',url:'https://example.test/panel',date:'Sep 2026'}],sources:['https://example.test/team'],checkedAt:iso(600),by:'hyro'}],
