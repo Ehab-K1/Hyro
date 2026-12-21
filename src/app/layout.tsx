@@ -1,10 +1,4 @@
 import type { Metadata, Viewport } from 'next';
-import '@fontsource/inter/400.css';
-import '@fontsource/inter/500.css';
-import '@fontsource/inter/600.css';
-import '@fontsource/inter-tight/500.css';
-import '@fontsource/inter-tight/600.css';
-import '@fontsource/inter-tight/700.css';
 import './hyro.css';
 import './extra.css';
 
@@ -16,7 +10,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'Hyro', statusBarStyle: 'default' },
   icons: { icon: '/icons/icon-192.png', apple: '/icons/apple-touch-icon.png' },
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#ffffff' };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: [{media: '(prefers-color-scheme: light)', color:'#faf9f3'}, {media:'(prefers-color-scheme: dark)', color:'#131e1a'}] };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

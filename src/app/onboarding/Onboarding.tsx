@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { cloneElement, isValidElement, useState } from 'react';
 
 type Exp = { kind: string; title: string; organization: string; location: string; dates: string; description: string; facts: string };
 type Metric = { value: string; label: string; context: string };
@@ -108,7 +108,12 @@ export default function Onboarding() {
 
   const chip = (on: boolean, label: string, onClick: () => void) => <button type="button" className="chip" aria-pressed={on} onClick={onClick}>{label}</button>;
   const one = <K extends keyof Form>(k: K, opts: [Form[K], string][]) => <div className="chips">{opts.map(([v, l]) => <span key={String(v)}>{chip(f[k] === v, l, () => set(k, v))}</span>)}</div>;
-  const field = (label: string, el: React.ReactNode, hint?: string) => <div className="field"><div className="lab">{label}</div>{hint && <p className="hint">{hint}</p>}{el}</div>;
+  const field = (label: string, el: React.ReactNode, hint?: string) => <div className="field" role="group" aria-label={label}>
+    <div className="lab">{label}</div>
+    {hint && <p className="hint">{hint}</p>}
+    {isValidElement<{ 'aria-label'?: string }>(el) && ['input', 'textarea', 'select'].includes(String(el.type))
+      ? cloneElement(el, { 'aria-label': label }) : el}
+  </div>;
   const inp = (k: keyof Form, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => <input className="inp" value={String(f[k] ?? '')} onChange={(e) => set(k, e.target.value as never)} {...props} />;
   const ta = (k: keyof Form, props: React.TextareaHTMLAttributes<HTMLTextAreaElement> = {}) => <textarea className="inp" value={String(f[k] ?? '')} onChange={(e) => set(k, e.target.value as never)} {...props} />;
   const updExp = (i: number, k: keyof Exp, v: string) => setF((x) => ({ ...x, experiences: x.experiences.map((e, j) => (j === i ? { ...e, [k]: v } : e)) }));
@@ -118,20 +123,21 @@ export default function Onboarding() {
 
   return (
     <div className="box wide">
-      <div className="ob-steps" aria-label={`Step ${step} of 4`}>{[1, 2, 3, 4].map((n) => <i key={n} className={n <= step ? 'on' : ''} />)}</div>
+      <div className="eyebrow" aria-live="polite">Set up Hyro · Step {step} of 4</div>
+      <div className="ob-steps" aria-hidden="true">{[1, 2, 3, 4].map((n) => <i key={n} className={n <= step ? 'on' : ''} />)}</div>
       {err && <p className="err" role="alert">{err}</p>}
       {busy && <p className="okmsg" role="status">{busy}</p>}
 
       {step === 1 && <>
         <h1>Start with your resume</h1>
-        <p className="lede">Hyro reads it, then you check what it found. About 3 minutes in total. Nothing is sent to employers.</p>
-        <label className="btn pri" style={{ display: 'inline-flex' }}>Upload resume (PDF or Word)<input type="file" hidden accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={!!busy} /></label>
+        <p className="lede">Upload once, then check the details. Nothing goes to employers during setup.</p>
+        <label className="btn pri" style={{ display: 'inline-flex' }}>Upload resume (PDF or Word)<input type="file" className="visuallyHidden" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={!!busy} /></label>
         <p className="hint" style={{ marginTop: 10 }}>Stored privately in your account, never shared. Files are not malware-scanned yet, so Hyro only reads their text.</p>
         <div className="or">or</div>
         {paste ? <>{field('Paste your resume text', <textarea className="inp" style={{ minHeight: 200 }} value={text} onChange={(e) => setText(e.target.value)} />)}<button className="btn" onClick={fromText} disabled={!!busy || text.length < 200}>Read it</button></> : <button className="btn" onClick={() => setPaste(true)}>Paste text instead</button>}
         <div style={{ marginTop: 18, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn ghost" onClick={() => { setF((x) => ({ ...x, experiences: [{ kind: 'employment', title: '', organization: '', location: '', dates: '', description: '', facts: '' }] })); setStep(2); }}>No resume yet: type it in</button>
-          <label className="btn ghost">Import a Hyro backup<input type="file" hidden accept="application/json,.json" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} /></label>
+          <label className="btn ghost">Import a Hyro backup<input type="file" className="visuallyHidden" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} /></label>
         </div>
       </>}
 
@@ -168,7 +174,7 @@ export default function Onboarding() {
       </>}
 
       {step === 3 && <>
-        <h1>What you want</h1>
+        <h1>Which roles fit?</h1>
         <p className="lede">Hyro hunts and scores jobs against this. Change it any time.</p>
         {field('Roles to target', ta('targets', { rows: 2, placeholder: 'e.g. Registered nurse, Clinical educator' }), 'Comma-separated. Any field, any level.')}
         {field('Industries you like (optional)', inp('industries'))}
@@ -182,7 +188,7 @@ export default function Onboarding() {
       </>}
 
       {step === 4 && <>
-        <h1>Only you can confirm these</h1>
+        <h1>Confirm your preferences</h1>
         <p className="lede">Hyro never guesses them. Leave any unanswered and Hyro will ask when a form needs it.</p>
         {field(`Are you legally entitled to work in ${cname}?`, one('auth', [['yes', 'Yes'], ['no', 'No'], ['', 'Ask me each time']]))}
         {field('Will you need visa sponsorship?', one('sponsor', [['no', 'No'], ['yes', 'Yes'], ['', 'Ask me each time']]))}

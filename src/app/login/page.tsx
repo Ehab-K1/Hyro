@@ -22,7 +22,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
       <div className="box">
         <Brand />
         <h1>{signup ? 'Create your account' : 'Sign in'}</h1>
-        <p className="lede">{signup ? 'Hyro is invite-only while it’s in private beta.' : 'Your job search, handled. You approve what matters.'}</p>
+        <p className="lede">{signup ? 'Hyro is invite-only while it’s in private beta.' : 'Pick up where you left off.'}</p>
         {q.error && ERR[q.error] && <p className="err" role="alert">{ERR[q.error]}</p>}
         {q.sent && SENT[q.sent] && <p className="okmsg" role="status">{SENT[q.sent]}</p>}
         {q.signedout && <p className="okmsg" role="status">You’re signed out.</p>}
@@ -45,7 +45,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
             <form method="post" action="/auth/magic">
               <input type="hidden" name="next" value={next} />
               <label htmlFor="m">Email me a sign-in link</label>
-              <div style={{ display: 'flex', gap: 8 }}><input className="inp" id="m" name="email" type="email" autoComplete="email" required /><button className="btn">Send</button></div>
+              <div style={{ display: 'flex', gap: 8 }}><input className="inp" id="m" name="email" type="email" autoComplete="email" required /><button className="btn">Send link</button></div>
             </form>
             <details style={{ marginTop: 16 }}><summary>Forgot your password?</summary>
               <form method="post" action="/auth/reset" style={{ marginTop: 10 }}>

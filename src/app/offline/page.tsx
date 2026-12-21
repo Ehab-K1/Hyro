@@ -1,3 +1,14 @@
+import { Brand } from '@/components/Brand';
+
 export default function Offline() {
-  return <main className="gate"><div className="box"><h1>You’re offline</h1><p className="lede">Hyro keeps your data on the server, so it needs a connection. Nothing is sent while you’re offline.</p></div></main>;
+  return (
+    <main className="gate">
+      <div className="box">
+        <Brand />
+        <h1>You’re offline</h1>
+        <p className="lede">Reconnect to see your queue. Your saved applications are on the server.</p>
+        <a className="btn pri" href="/app">Try again</a>
+      </div>
+    </main>
+  );
 }
