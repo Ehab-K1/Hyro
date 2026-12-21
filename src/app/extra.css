@@ -20,3 +20,4 @@
 .legal{max-width:760px;margin:0 auto;padding:40px 20px 80px}.legal h1{font:700 30px/1.15 "Inter Tight",Inter,sans-serif}.legal h2{font-size:19px;margin-top:28px}
 .legal .draft{background:var(--warnbg,#fff4d6);border-radius:10px;padding:10px 14px;font-size:14px}
 @media(max-width:560px){.gate .row2{grid-template-columns:1fr}.gate .box{padding:22px 18px}}
+.legal table{border-collapse:collapse;width:100%;margin:12px 0}.legal th,.legal td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;font-size:14.5px}

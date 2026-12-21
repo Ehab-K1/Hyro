@@ -9,7 +9,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:db": "node tests/db/isolation.test.mjs"
+    "test:db": "node tests/db/isolation.test.mjs",
+    "legal": "node scripts/build-legal.mjs"
   },
   "engines": {
     "node": ">=22"
