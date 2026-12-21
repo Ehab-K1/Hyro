@@ -9,6 +9,7 @@ export default async function AppPage() {
     <>
       <div dangerouslySetInnerHTML={{ __html: SHELL }} />
       <script nonce={nonce} src="/app/runtime.js" defer />
+      <script nonce={nonce} src="/app/people.js" defer />
       <script nonce={nonce} src="/app/hyro-ui.js" defer />
       <script nonce={nonce} dangerouslySetInnerHTML={{ __html: "if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))" }} />
     </>

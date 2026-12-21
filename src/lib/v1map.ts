@@ -1,6 +1,8 @@
 // Translates between database rows and the document shapes the (preserved) V1 interface reads.
 // Writes from the browser go through explicit allowlists; server-owned fields can't be set by the client.
 
+import { cleanMutuals, cleanProfile, linkedinUrl, KINDS } from '@/lib/people-clean';
+
 type Row = Record<string, any>;
 const iso = (v: unknown) => (v == null ? undefined : String(v));
 
@@ -20,11 +22,17 @@ export function jobToV1(r: Row, events: Row[] = []) {
   };
 }
 
+// Older imports wrote people in common into the notes ("Mutuals: A, B" or "3 mutual connections").
+const MUTUAL_NOTE = /^(?:Mutuals?:\s*(\S.*)|(\d{1,3}) mutual connections?)$/;
+
 export function contactToV1(r: Row) {
+  const old = String(r.notes ?? '').match(MUTUAL_NOTE);
   return {
     id: r.id, name: r.name, company: r.company, title: r.title ?? '', forRole: r.for_role ?? '', kind: r.kind, status: r.status, why: r.why ?? '',
     note: r.note ?? '', linkedin: r.linkedin ?? '', source: r.source ?? '', verified: !!r.verified, jobIds: r.job_ids ?? [], sentOn: r.sent_on ?? '',
-    nextStep: r.next_step ?? '', nextDate: r.next_date ?? '', notes: r.notes ?? '', createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
+    nextStep: r.next_step ?? '', nextDate: r.next_date ?? '', notes: old ? '' : r.notes ?? '', createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
+    profile: r.profile ?? {}, history: r.history ?? [],
+    mutuals: r.mutuals?.length ? r.mutuals : old?.[1] ? old[1].split(/\s*,\s*/) : [], mutualCount: r.mutual_count ?? (old?.[2] ? Number(old[2]) : null),
   };
 }
 
@@ -44,7 +52,10 @@ const JOB_FIELDS: Record<string, [string, (v: unknown) => unknown]> = {
 const CONTACT_FIELDS: Record<string, [string, (v: unknown) => unknown]> = {
   status: ['status', (v) => (typeof v === 'string' ? v : undefined)], sentOn: ['sent_on', date], nextStep: ['next_step', text(300)],
   nextDate: ['next_date', date], note: ['note', text(300)], notes: ['notes', text(4000)], name: ['name', text(160)], title: ['title', text(200)],
-  linkedin: ['linkedin', https],
+  linkedin: ['linkedin', (v) => (v === '' || v == null ? null : linkedinUrl(v) || https(v))],
+  company: ['company', (v) => (typeof v === 'string' ? v.trim().slice(0, 200) : undefined)], why: ['why', text(300)],
+  kind: ['kind', (v) => (KINDS.includes(String(v)) ? v : undefined)], mutuals: ['mutuals', cleanMutuals],
+  profile: ['profile', (v) => (v && typeof v === 'object' && !Array.isArray(v) ? { ...cleanProfile(v), by: 'you' } : undefined)],
 };
 
 function pick(src: Row, map: Record<string, [string, (v: unknown) => unknown]>) {

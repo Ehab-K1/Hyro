@@ -27,9 +27,9 @@ async function main(){
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'; frame-ancestors 'self'; object-src 'none'")
  res.setHeader('Content-Type',f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':f.endsWith('.woff2')?'font/woff2':'text/html')
  const views='home radar pipeline network interviews insights focus'.split(' ')
- const keys=[...views,'table',...'overview docs answers people prep timeline'.split(' ').map(t=>'drawer-'+t),'progress',...'settings feedback evidence approval autopilot find practice batch packages results'.split(' '),...views.map(t=>'empty-'+t),'loading-home',...Object.keys(pages),...'submit manual clipboard verification import-busy import-success import-error search-busy search-error'.split(' ')]
+ const keys=[...views,'table',...'overview docs answers people prep timeline'.split(' ').map(t=>'drawer-'+t),'progress','person','network-company','network-empty','network-search',...'settings feedback evidence approval autopilot find practice batch packages results'.split(' '),...views.map(t=>'empty-'+t),'loading-home',...Object.keys(pages),...'submit manual clipboard verification import-busy import-success import-error search-busy search-error'.split(' ')]
  const sheet=k=>'<style>body{margin:0;width:1830px;display:grid;grid-template-columns:1440px 390px}iframe{border:0}</style>'+['light','dark'].map(theme=>[1440,390].map(w=>{
- const v=k.split('-').pop()
+ const v=k==='person'||k.startsWith('network')?'network':k.split('-').pop()
  return '<iframe width="'+w+'" height="900" style="color-scheme:'+theme+'" src="/'+(pages[k]?k:'')+'?theme='+theme+'&shot='+k+'&state='+k.split('-')[0]+'#'+(k==='table'?'pipeline':views.includes(v)?v:'home')+'"></iframe>'
  }).join('')).join('')
  if(f==='/gallery')return res.end(keys.map(k=>'<a href="/sheet/'+k+'">'+k+'</a> ').join(''))
@@ -42,7 +42,7 @@ async function main(){
  if(f==='/fonts.css')return res.end(fonts)
  if(f==='/fixture.js')return res.end(read('fixture.js'))
  const file=(f.startsWith('/@')?mods:root)+f
- if((/^\/@fontsource\/inter(-tight)?\/(files\/)?[a-z0-9.-]+$/.test(f)||['/src/app/hyro.css','/src/app/extra.css','/public/app/runtime.js','/public/app/hyro-ui.js'].includes(f))&&fs.existsSync(file))return res.end(fs.readFileSync(file))
+ if((/^\/@fontsource\/inter(-tight)?\/(files\/)?[a-z0-9.-]+$/.test(f)||['/src/app/hyro.css','/src/app/extra.css','/public/app/runtime.js','/public/app/people.js','/public/app/hyro-ui.js'].includes(f))&&fs.existsSync(file))return res.end(fs.readFileSync(file))
  res.writeHead(404).end()
  }).listen(4181,'127.0.0.1');return
  }

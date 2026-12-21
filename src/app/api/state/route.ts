@@ -13,7 +13,7 @@ export const GET = route(async ({ user, req }) => {
   const since = new URL(req.url).searchParams.get('since');
   const jobsQ = sb.from('jobs').select('*').order('updated_at', { ascending: false }).limit(1000);
   if (since && !Number.isNaN(Date.parse(since))) jobsQ.gt('updated_at', since);
-  const [profile, prefs, settings, perm, jobs, ids, contacts, activity, feedback, runs, reviews, approvals, expCount, factors] = await Promise.all([
+  const [profile, prefs, settings, perm, jobs, ids, contacts, activity, feedback, runs, reviews, approvals, expCount, factors, schools] = await Promise.all([
     sb.from('profiles').select('*').maybeSingle(), sb.from('career_preferences').select('*').maybeSingle(), sb.from('user_settings').select('*').maybeSingle(),
     sb.from('automation_permissions').select('autopilot_enabled,rules,enabled_at').maybeSingle(), jobsQ, sb.from('jobs').select('id').limit(2000),
     sb.from('contacts').select('*').limit(2000), sb.from('activity_events').select('*').order('at', { ascending: false }).limit(80),
@@ -21,7 +21,8 @@ export const GET = route(async ({ user, req }) => {
     sb.from('background_jobs').select('id,kind,job_id,status,summary,error,payload,created_at,updated_at').order('created_at', { ascending: false }).limit(40),
     sb.from('strategy_reviews').select('*').order('at', { ascending: false }).limit(5),
     sb.from('approvals').select('id,kind,job_id,title,what_happened,why_needed,recommended,after,est_seconds,payload,created_at').eq('status', 'pending').order('created_at').limit(50),
-    sb.from('experiences').select('id', { count: 'exact', head: true }), sb.auth.mfa.listFactors(),
+    sb.from('experiences').select('organization,title', { count: 'exact' }).order('sort_order').limit(30), sb.auth.mfa.listFactors(),
+    sb.from('education').select('institution').limit(10),
   ]);
   const J = (jobs.data ?? []) as Record<string, any>[];
   const evQ = J.length ? await sb.from('job_events').select('job_id,at,text').in('job_id', J.map((j) => j.id)).order('at').limit(5000) : { data: [] };
@@ -45,6 +46,7 @@ export const GET = route(async ({ user, req }) => {
     profile: {
       name: p.display_name || '', fullName: p.full_name || '', city: p.city || '', region: p.region || '', country: p.country || 'CA', currency: p.currency || 'CAD',
       experienceMode: p.experience_mode || 'standard', onboarding: { ...(p.onboarding ?? {}), done: !!p.onboarding?.done }, hasFactBank: (expCount.count ?? 0) > 0,
+      background: { orgs: ((expCount.data ?? []) as any[]).filter((x) => x.organization && !/founder|owner|self.employed|freelance/i.test(x.title ?? '')).map((x) => x.organization), schools: ((schools.data ?? []) as any[]).map((x) => x.institution).filter(Boolean) },
       prefs: { floorOTE: pr.min_total_comp ?? null, targetOTE: pr.target_total_comp ?? null, minBase: pr.min_base ?? null, families: [...(pr.role_families ?? []), ...(pr.target_roles ?? [])], modes: pr.work_modes ?? [], commute: pr.max_commute_min ?? null, currency: pr.comp_currency || 'CAD' },
     },
     settings: {

@@ -9,7 +9,7 @@ Hyro is operated by [operator legal name], Mississauga, Ontario, Canada. Our pri
 - **Your account:** email address, password (stored only as a salted hash by our sign-in provider), and authenticator-app enrolment if you turn it on. Used to sign you in and keep your account secure.
 - **Your career profile:** what you upload or type during setup: work history, achievements and numbers, education, skills, licences, projects, preferences such as target roles, pay floor and work locations, and any answers you choose to save. Used only to find, score and prepare applications for you.
 - **Documents you upload:** resumes and similar files. Stored privately; Hyro reads their text to build your profile.
-- **Jobs and applications:** postings you add or Hyro finds, the documents and answers Hyro prepares, the people Hyro suggests for referrals (names, titles and public profile links found on public pages), and the history of what happened.
+- **Jobs and applications:** postings you add or Hyro finds, the documents and answers Hyro prepares, the people in your network (names, job titles, work history and schools from public professional pages or added by you, who you both know, and the messages and notes you record about them; never their home address, phone, email or private accounts), and the history of what happened.
 - **Evidence:** when Hyro fills an application form for you, a screenshot of the filled form and the confirmation page.
 - **Usage and security records:** what features you use (counts, not content), AI costs, sign-in and security events, and a keyed hash of your IP address for sensitive actions.
 
