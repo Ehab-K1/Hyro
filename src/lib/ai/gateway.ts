@@ -14,6 +14,13 @@ const SEARCH_USD = 0.01;
 export type Block = { type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
 export type Msg = { role: 'user' | 'assistant'; content: string | Block[] };
 
+/**
+ * Cost routing: only the writing that ends up in front of an employer uses the stronger model.
+ * Reading, scoring, research, search, extraction and prep use the fast model (about 20x cheaper).
+ */
+const STRONG = new Set(['write', 'revise']);
+export const modelFor = (purpose: string) => (STRONG.has(purpose) ? env.modelDefault() : env.modelFast());
+
 export class BudgetError extends HttpError { constructor(msg: string) { super(402, msg); } }
 
 /** Refuses the call when the user's monthly AI budget or the app-wide cap is used up. */
@@ -58,7 +65,7 @@ export async function claude(opts: {
   model?: string; maxTokens?: number; webSearch?: boolean; timeoutMs?: number;
 }) {
   await assertBudget(opts.userId);
-  const model = opts.model ?? env.modelDefault();
+  const model = opts.model ?? modelFor(opts.purpose);
   const ep = await endpoint();
   const body: Record<string, unknown> = {
     model: ep.model(model), max_tokens: opts.maxTokens ?? 4000, system: opts.system, messages: opts.messages,

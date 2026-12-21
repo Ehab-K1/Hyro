@@ -5,14 +5,13 @@ import { claudeJson } from '@/lib/ai/gateway';
 import { SYSTEM_RECRUITER, discoverPrompt } from '@/lib/ai/prompts';
 import { fetchPosting, detectPlatform } from '@/lib/postings';
 import { enqueue } from '@/lib/queue';
-import { env } from '@/lib/env';
 
 export type Found = { company: string; title: string; location?: string; workMode?: string; url: string; postedDate?: string; payText?: string; why?: string; open?: boolean | null };
 
 /** Web search for openings, then each one is checked on its original page before it is shown. */
 export async function searchRoles(userId: string, query: string): Promise<Found[]> {
   const b = await loadBundle(userId);
-  const r = await claudeJson<{ jobs?: Found[] }>({ userId, purpose: 'discover', system: SYSTEM_RECRUITER, model: env.modelDefault(), webSearch: true, messages: [{ role: 'user', content: discoverPrompt(b, query) }] });
+  const r = await claudeJson<{ jobs?: Found[] }>({ userId, purpose: 'discover', system: SYSTEM_RECRUITER, webSearch: true, messages: [{ role: 'user', content: discoverPrompt(b, query) }] });
   const list = (r.jobs ?? []).filter((j) => j?.company && j?.title && typeof j.url === 'string' && j.url.startsWith('https://')).slice(0, 10);
   const checked = await Promise.all(list.map(async (j) => {
     const p = await fetchPosting(j.url).catch(() => null);

@@ -5,7 +5,6 @@ import { claudeJson, type Block } from '@/lib/ai/gateway';
 import * as P from '@/lib/ai/prompts';
 import { fetchPosting } from '@/lib/postings';
 import { computeScore, factGuard, shortTitle } from '@/lib/scoring';
-import { env } from '@/lib/env';
 
 type Job = Record<string, any>;
 const STEPS = ['extract', 'evaluate', 'keywords', 'research', 'resume', 'letter', 'answers', 'outreach', 'queue', 'track'] as const;
@@ -86,7 +85,7 @@ export async function runPipeline(userId: string, jobId: string, opts: { full: b
       await running('extract');
       let text = String(job.jd_text ?? ''); const patch: Record<string, unknown> = {};
       if (opts.images?.length) {
-        const f = await claudeJson<Record<string, any>>({ userId, purpose: 'image', system: P.SYSTEM_RECRUITER, model: env.modelDefault(), messages: [{ role: 'user', content: [...opts.images, { type: 'text', text: P.imagePrompt() }] }] });
+        const f = await claudeJson<Record<string, any>>({ userId, purpose: 'image', system: P.SYSTEM_RECRUITER, messages: [{ role: 'user', content: [...opts.images, { type: 'text', text: P.imagePrompt() }] }] });
         if (f.description) text = f.description + (text ? '\n\n' + text : '');
       } else if (job.url && text.length < 400) {
         const post = await fetchPosting(job.url);
@@ -98,7 +97,7 @@ export async function runPipeline(userId: string, jobId: string, opts: { full: b
           text = post.description; Object.assign(patch, { platform: post.platform, verified: true, company: post.company || job.company, title: post.title || job.title, location: post.location || job.location, apply_url: post.applyUrl?.startsWith('https://') ? post.applyUrl : job.apply_url, posted_at: post.postedAt || job.posted_at, research: { ...(job.research ?? {}), questions: post.questions ?? [] } });
           if (post.payText) patch.pay = { ...(job.pay ?? {}), text: post.payText };
         } else {
-          const f = await claudeJson<Record<string, any>>({ userId, purpose: 'find_posting', system: P.SYSTEM_RECRUITER, model: env.modelDefault(), webSearch: true, messages: [{ role: 'user', content: P.findPostingPrompt(job.url, text) }] });
+          const f = await claudeJson<Record<string, any>>({ userId, purpose: 'find_posting', system: P.SYSTEM_RECRUITER, webSearch: true, messages: [{ role: 'user', content: P.findPostingPrompt(job.url, text) }] });
           if (f.found && f.description) { text = (text ? text + '\n\n' : '') + f.description; Object.assign(patch, { verified: true, platform: post.platform }); if (typeof f.applyUrl === 'string' && f.applyUrl.startsWith('https://')) patch.apply_url = f.applyUrl; }
         }
       }
@@ -136,7 +135,7 @@ export async function runPipeline(userId: string, jobId: string, opts: { full: b
 
     if (!done.has('research')) {
       await running('research');
-      const r = await claudeJson<Record<string, any>>({ userId, purpose: 'research', system: P.SYSTEM_RECRUITER, model: env.modelDefault(), webSearch: true, messages: [{ role: 'user', content: P.researchPrompt(job as any) }] });
+      const r = await claudeJson<Record<string, any>>({ userId, purpose: 'research', system: P.SYSTEM_RECRUITER, webSearch: true, messages: [{ role: 'user', content: P.researchPrompt(job as any) }] });
       let n = 0;
       for (const p of (r.people ?? []).slice(0, 6)) {
         if (!p?.name) continue;
