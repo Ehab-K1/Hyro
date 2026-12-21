@@ -2,8 +2,8 @@
    Caches only public, non-personal static files (scripts, styles, fonts, icons) so the app opens fast.
    Never caches pages, API responses, documents or anything tied to your account.
    Offline, pages show a notice; sensitive actions need a connection. */
-const CACHE = 'hyro-static-field-guide-v1';
-const STATIC = /^\/(_next\/static\/|icons\/|app\/(runtime|hyro-ui)\.js$)/;
+const CACHE = 'hyro-static-field-guide-v2';
+const STATIC = /^\/(_next\/static\/|icons\/|app\/(runtime|people|hyro-ui)\.js$)/;
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.add('/offline.html'))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

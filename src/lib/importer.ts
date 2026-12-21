@@ -1,4 +1,5 @@
 import 'server-only';
+import { cleanMutuals, cleanProfile } from '@/lib/people-clean';
 import { z } from 'zod';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
@@ -128,6 +129,7 @@ export async function importRecords(userId: string, r: z.infer<typeof V1Records>
       why: c.why ?? null, note: typeof c.note === 'string' ? c.note.slice(0, 300) : null, linkedin: https(c.linkedin) || null, source: c.source ?? null, verified: !!c.verified,
       job_ids: (Array.isArray(c.jobIds) ? c.jobIds : []).map((x: string) => idMap.get(String(x))).filter(Boolean), sent_on: d10(c.sentOn), next_step: c.nextStep ?? null,
       next_date: d10(c.nextDate), notes: c.notes ?? null,
+      ...(c.profile ? { profile: cleanProfile(c.profile) } : {}), ...(Array.isArray(c.mutuals) ? { mutuals: cleanMutuals(c.mutuals) } : {}),
     };
     const { error } = await a.from('contacts').upsert(row as never, { onConflict: 'user_id,legacy_id' });
     if (error && /linkedin/.test(error.message)) { row.linkedin = null; await a.from('contacts').upsert(row as never, { onConflict: 'user_id,legacy_id' }); }

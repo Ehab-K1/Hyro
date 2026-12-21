@@ -1,5 +1,6 @@
 import { route, body, HttpError, UUID } from '@/lib/http';
 import { supabaseServer } from '@/lib/supabase/server';
+import { cleanEvent, addEvent } from '@/lib/people-clean';
 import { jobPatchFromV1, contactPatchFromV1, settingsPatchFromV1 } from '@/lib/v1map';
 
 /**
@@ -26,6 +27,8 @@ export const POST = route(async ({ user, req }) => {
   }
   if (col === 'contacts' && op === 'update' && UUID.test(id)) {
     const { out, rejected } = contactPatchFromV1(data);
+    const event = cleanEvent(data._event);
+    if (event) { const { data: cur } = await sb.from('contacts').select('history').eq('id', id).maybeSingle(); if (cur) out.history = addEvent((cur as any).history, event); }
     if (Object.keys(out).length) { const r = await sb.from('contacts').update(out as never).eq('id', id).select('id'); if (r.error) throw new HttpError(400, 'Could not save that change'); if (!r.data?.length) throw new HttpError(404, 'Not found'); }
     return { ok: true, rejected };
   }

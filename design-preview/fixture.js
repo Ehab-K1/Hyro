@@ -23,15 +23,38 @@ const jobs = [
  appliedAt:[5,6,7,9].includes(i)?iso(3400):'',nextStep:i===6?'Panel interview at 11 am':'',nextDate:i===6?iso(-1440).slice(0,10):'',
  timeline:[{at:iso(135),text:'Posting verified'},{at:iso(120),text:'Fit scored at '+total+'/100'}]
 }));
-const contacts=['Iris Moss','Theo Lane','Ada Birch'].map((name,i)=>({id:'c'+i,name,company:'Wrenfield',title:['Implementation Lead','Recruiter','Client Partner'][i],jobIds:['j0'],status:i===2?'Connected':'To send',kind:'peer',verified:true,why:'Works on clinic rollouts',note:'Hi '+name.split(' ')[0]+', I saw your team is hiring. How do new specialists learn your launch process?'}));
-const fixture={serverTime:iso(0),partial:false,user:{email:'mira@example.test',mfa:true,aal:'aal2'},profile:{name:'Mira',fullName:candidate.name,city:'Toronto',country:'CA',currency:'CAD',hasFactBank:true,onboarding:{done:true},prefs:{floorOTE:75000,targetOTE:95000,families:['cs','analyst']}},
+const day=n=>{const d=new Date(+now-n*864e5);return d.toISOString().slice(0,10)};
+const contacts=[
+ ['Iris Moss','Implementation Lead','Wrenfield','manager','To send','Leads the team this role joins','j0',['Noor Haddad','Felix Arden'],{location:'Toronto',about:'Runs clinic rollouts across Ontario and trains new specialists.',experience:[{title:'Implementation Lead',org:'Wrenfield',dates:'2023 – Present'},{title:'Onboarding Coordinator',org:'Tern Health',dates:'2020 – 2023'},{title:'Support Associate',org:'Bluebird Software',dates:'2018 – 2020'}],education:[{school:'Lakeview College',credential:'BA, Communications'}],links:[{text:'Panel: getting clinics live in two weeks',url:'https://example.test/panel',date:'Sep 2026'}],sources:['https://example.test/team'],checkedAt:iso(600),by:'hyro'}],
+ ['Theo Lane','Talent Partner','Wrenfield','recruiter','Request sent','Recruits for customer teams','j0',[]],
+ ['Ada Birch','Implementation Specialist','Wrenfield','peer','Replied','Does this job today','j0',['Noor Haddad'],{experience:[{title:'Implementation Specialist',org:'Wrenfield',dates:'2024 – Present'},{title:'Clinic Administrator',org:'Maple Family Health',dates:'2021 – 2024'}],education:[{school:'Lakeview College',credential:'Diploma, Health Administration'}],by:'you'}],
+ ['Samir Okafor','Senior Implementation Specialist','Wrenfield','peer','To send','Same role, one level up','j0',['Lena Ortiz']],
+ ['Greta Voss','VP Customer Experience','Wrenfield','leader','Next batch','Owns onboarding and support','j0',[]],
+ ['Jonah Pike','Customer Onboarding Manager','Juniper Ferry','manager','To send','Likely hiring manager','j1',['Noor Haddad']],
+ ['Mei Tanaka','Onboarding Specialist','Juniper Ferry','peer','Connected','On the onboarding team','j1',[],{experience:[{title:'Onboarding Specialist',org:'Juniper Ferry',dates:'2025 – Present'},{title:'Account Coordinator',org:'Tern Health',dates:'2022 – 2025'}],by:'you'}],
+ ['Caleb Frost','Recruiter','Copper Finch','recruiter','Referred','Booked your interview','j6',[]]
+].map(([name,title,company,kind,status,why,job,mutuals,profile],i)=>({id:'c'+i,name,title,company,kind,status,why,jobIds:[job],mutuals,mutualCount:i===4?3:null,verified:i!==5,forRole:'',note:'',linkedin:'https://www.linkedin.com/in/example-'+i+'/',profile:profile||{},
+ sentOn:status==='Request sent'?day(5):'',nextStep:status==='Request sent'?'Check if they accepted':'',nextDate:status==='Request sent'?day(0):'',notes:'',
+ history:{'Request sent':[{at:iso(7200),kind:'request',text:'You sent a connection request',body:'Hi Theo, I\'m applying for the Implementation Specialist role at Wrenfield. I\'d love to connect in case you\'re hiring for it.'}],
+  Replied:[{at:iso(8000),kind:'request',text:'You sent a connection request'},{at:iso(4300),kind:'accepted',text:'Accepted your request'},{at:iso(4200),kind:'message',text:'You sent a message',body:'Thanks for connecting, Ada. What does the team look for that the posting doesn\'t say?'},{at:iso(190),kind:'reply',text:'Wrote back to you'}],
+  Connected:[{at:iso(1500),kind:'accepted',text:'Accepted your request'}],Referred:[{at:iso(2900),kind:'referred',text:'Referred you'}]}[status]||[]}));
+const found=[{name:'Rosa Lindqvist',title:'Recruiter, Customer Teams',company:'Redwood Atlas',kind:'recruiter',why:'Posts the business systems openings',source:'https://example.test/careers',linkedin:'',profile:{}},{name:'Idris Bell',title:'Manager, Business Systems',company:'Redwood Atlas',kind:'manager',why:'Leads the team with this opening',source:'https://example.test/talk',linkedin:'',profile:{}}];
+const fixture={serverTime:iso(0),partial:false,user:{email:'mira@example.test',mfa:true,aal:'aal2'},profile:{name:'Mira',fullName:candidate.name,city:'Toronto',country:'CA',currency:'CAD',hasFactBank:true,onboarding:{done:true},background:{orgs:['Tern Health'],schools:['Lakeview College']},prefs:{floorOTE:75000,targetOTE:95000,families:['cs','analyst']}},
 settings:{mode:'assisted',dailyLimit:5,threshold:75,missionStart:iso(10080).slice(0,10),automations:[{name:'Job discovery (3 times a day)',status:'running',note:'At 08:00, 12:00, 16:00 your time',last:iso(60)},{name:'Email status tracking',status:'planned',note:'Needs a connected job inbox'}],next:[{when:'16:00',text:'Discovery run'}]},
 jobs,contacts,jobIds:jobs.map(j=>j.id),active:{j2:'running'},capabilities:{},reviews:[],feedback:[],runs:[{id:'r1',kind:'Discovery',status:'completed',summary:'Found two matches',at:iso(60)}],
 activity:['Wrenfield package ready for review','Interview scheduled at Copper Finch','Two openings added to Radar'].map((text,i)=>({id:'e'+i,text,kind:'hyro',at:iso(5+i*25)})),
 approvals:[{id:'a1',kind:'missing_answer',job_id:'j1',title:'Confirm travel availability',what_happened:'Juniper Ferry asks about travel.',why_needed:'Your profile has no travel preference.',recommended:'Confirm your availability.',after:'Hyro can continue filling the form.',est_seconds:30,payload:{questions:[{label:'Can you travel twice a month?'}]}}]};
 if(scenario==='empty') Object.assign(fixture,{jobs:[],jobIds:[],contacts:[],activity:[],runs:[],approvals:[],active:{}});
-window.fetch=async path=>{
+window.fetch=async (path,opts)=>{
  if(scenario==='loading')return new Promise(()=>{});
+ const sent=opts?.body?JSON.parse(opts.body):{};
+ if(path==='/api/doc'&&sent.path?.startsWith('contacts/')){const c=contacts.find(x=>x.id===sent.path.slice(9)),{_event,...rest}=sent.data;Object.assign(c,rest);if(_event)c.history=[...c.history,{at:new Date().toISOString(),..._event}];return Response.json({ok:true})}
+ if(path==='/api/doc')return Response.json({ok:true});
+ if(path==='/api/usage')return Response.json({ok:true});
+ if(path==='/api/people/search'){await new Promise(r=>setTimeout(r,900));return Response.json({people:found})}
+ if(path==='/api/people'){const c={id:'c'+contacts.length,status:'To send',history:[],mutuals:sent.mutuals||[],mutualCount:null,verified:true,why:'',note:'',linkedin:'',notes:'',profile:{},...sent.person,jobIds:sent.jobIds||[]};contacts.push(c);return Response.json({id:c.id})}
+ if(path.endsWith('/lookup'))return Response.json({found:false});
+ if(path.startsWith('/api/people/')&&opts?.method==='DELETE'){contacts.splice(contacts.findIndex(c=>path.endsWith('/'+c.id)),1);return Response.json({ok:true})}
  const data=path.startsWith('/api/state')?fixture:path==='/api/discover'?{jobs:jobs.slice(3,5).map(j=>({...j,url:j.url+'/new',open:true}))}:path==='/api/practice'?{text:'Walk me through your most challenging client launch.'}:null;
  return Response.json(data||{error:'Read-only preview'},{status:data?200:403});
 };
@@ -47,7 +70,11 @@ if(shot) addEventListener('load',()=>{
  if(shot==='table')document.querySelector('[data-pipe=list]').click()
  if(shot.startsWith('drawer-')){act('open:j0');act('tab:'+shot.slice(7))}
  if(shot==='progress')act('open:j2')
- const actions={settings:'settings',feedback:'feedback',evidence:'submitted:j1',approval:'apv:a1',autopilot:'setmode:autopilot',find:'findroles',practice:'practice',batch:'approvebatch',packages:'approveall',results:'findroles'}
+ if(shot==='person')setTimeout(()=>{const b=document.createElement('button');b.dataset.person='c0';b.hidden=true;document.body.append(b);b.click()},400)
+ if(shot==='network-company')act('netco:wrenfield')
+ if(shot==='network-empty')act('netco:redwood atlas')
+ if(shot==='network-search')setTimeout(()=>{const q=document.querySelector('#nq');q.value='tern';q.dispatchEvent(new Event('input',{bubbles:true}))},400)
+ const actions={settings:'settings',feedback:'feedback',evidence:'submitted:j1',approval:'apv:a1',autopilot:'setmode:autopilot',find:'findroles',practice:'practice',batch:'compose:c0:connect',packages:'approveall',results:'findroles'}
  if(actions[shot])act(actions[shot])
  if(['manual','submit'].includes(shot))act('apv:a1')
  if(shot==='clipboard'){Object.defineProperty(navigator,'clipboard',{value:null});act('cpans:j0:0')}

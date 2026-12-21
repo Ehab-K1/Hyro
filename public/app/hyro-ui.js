@@ -70,8 +70,8 @@ async function saveJob(id,patch,note){
     S.jobs.set(id,{...(j||{id}),...keep,timeline:note?[...(j?.timeline||[]),{at:nowISO(),text:note}]:(j?.timeline||[])});return true}
   catch(e){toast('Could not save: '+(e?.message||e));return false}
 }
-async function saveContact(id,patch){if(!db)return;const c=S.contacts.get(id);const data={...patch,updatedAt:nowISO()};
-  try{if(c)await db.doc('contacts/'+id).update(data);else await db.doc('contacts/'+id).set({id,createdAt:nowISO(),...data});S.contacts.set(id,{...(c||{id}),...data})}catch(e){toast('Could not save contact')}}
+async function saveContact(id,patch){if(!db)return;const c=S.contacts.get(id);if(!c)return;const data={...patch,updatedAt:nowISO()};
+  try{await db.doc('contacts/'+id).update(data);const {_event,...keep}=data;S.contacts.set(id,{...c,...keep,history:_event?[...(c.history||[]),{at:nowISO(),..._event}]:c.history})}catch(e){toast('Could not save that: '+(e?.message||e))}}
 async function log(text,kind='you',jobId){if(!db)return;try{await db.doc('activity/'+uid()).set({at:nowISO(),text,kind,jobId:jobId||null})}catch(e){}}
 async function saveProfile(patch){try{await db.doc('profile/main').update(patch);S.profile={...S.profile,...patch}}catch(e){toast('Could not save profile: '+(e?.message||e))}}
 async function saveSettings(patch){try{if(S.settings)await db.doc('settings/main').update(patch);else await db.doc('settings/main').set(patch);S.settings={...(S.settings||{}),...patch}}catch(e){toast('Could not save settings')}}
@@ -152,9 +152,9 @@ function homeShell(){const h=new Date().getHours(),g=h<5?'Good evening':h<12?'Go
   </details><div id="dyn"></div></section>`}
 function homeDyn(){
   const J=jobs(),q=queue(),sent=J.filter(j=>SENT.includes(j.stage)),resp=J.filter(j=>RESP.includes(j.stage)),offers=J.filter(j=>['offer','accepted'].includes(j.stage));
-  const toSend=[...S.contacts.values()].filter(c=>c.status==='To send'),verify=J.filter(j=>j.stage==='verify'),fresh=J.filter(j=>RADAR.includes(j.stage)).sort((a,b)=>(scoreOf(b)??0)-(scoreOf(a)??0));
+  const verify=J.filter(j=>j.stage==='verify'),fresh=J.filter(j=>RADAR.includes(j.stage)).sort((a,b)=>(scoreOf(b)??0)-(scoreOf(a)??0));
   const due=J.filter(j=>j.nextDate&&j.nextDate<=addDays(today(),2)&&!CLOSED.includes(j.stage)&&!PREP.includes(j.stage)).sort((a,b)=>a.nextDate.localeCompare(b.nextDate));
-  const mins=q.length*4+(toSend.length?3:0)+(S.profile?.onboarding?.done?0:3)+verify.length*2+(S.approvals||[]).reduce((a,p)=>a+Math.ceil((p.est_seconds||60)/60),0);
+  const mins=q.length*4+(nMoves().length?3:0)+(S.profile?.onboarding?.done?0:3)+verify.length*2+(S.approvals||[]).reduce((a,p)=>a+Math.ceil((p.est_seconds||60)/60),0);
   const ready=q.filter(j=>j.stage==='ready');
   const reviews=q.filter(j=>j.stage==='review');
   $('#sub').textContent=`${reviews.length} to review · ${ready.length} ready to submit · about ${mins} minutes`;
@@ -163,7 +163,7 @@ function homeDyn(){
   if(!S.profile?.onboarding?.done)needs.push(['a','user','Finish setting up Hyro','About 3 minutes: your resume, what you want, and the facts only you can confirm.','onboard','Start']);
   if(ready.length)needs.push(['a','send',`${ready.length} ready to submit`,ready[0].company+' · '+ready[0].title,'open:'+ready[0].id,'Check application']);
   if(verify.length)needs.push(['w','alert',`Confirm ${verify.length} submission${verify.length>1?'s':''}`,'Hyro couldn\'t tell if these went through.','verify','Check']);
-  if(toSend.length)needs.push(['i','net',`Review ${toSend.length} referral request${toSend.length>1?'s':''}`,`${[...new Set(toSend.map(c=>c.company))].slice(0,3).join(', ')}. Notes are written.`,'gonet','Review']);
+  const mv=nMoves()[0];if(mv)needs.push(['i','net',mv.title,mv.why,'gonet','Open Network']);
   due.slice(0,3).forEach(j=>needs.push(['w','clock',`${j.company}: ${j.nextStep||'follow up'}`,`Due ${fmtDate(j.nextDate)}`,'open:'+j.id,'Open']));
   if(fresh.length)needs.push(['o','radar',`${fresh.length} new opportunit${fresh.length>1?'ies':'y'} on Radar`,`Best: ${fresh[0].company}, ${fresh[0].title}${scoreOf(fresh[0])!=null?' ('+scoreOf(fresh[0])+')':''}`,'goradar','See']);
   const did=S.activity.filter(a=>a.kind!=='you').slice(0,7);
@@ -215,13 +215,260 @@ function pipeDyn(){const q=S.q.toLowerCase();const L=jobs().filter(j=>!RADAR.inc
   $('#dyn').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Score</th><th>Pay</th><th>Next step</th></tr></thead><tbody>${L.sort((a,b)=>priority(b)-priority(a)).map(j=>`<tr class="click" data-open="${esc(j.id)}"><td><button class="rowLink" data-open="${esc(j.id)}">${esc(j.company)}</button></td><td>${esc(j.title)}</td><td>${esc(STAGE[j.stage]||j.stage)}</td><td>${scoreOf(j)??''}</td><td>${esc(j.pay?.text||'')}</td><td>${esc(j.nextStep||'')}${j.nextDate?` <span class="faint">· ${esc(fmtDate(j.nextDate))}</span>`:''}</td></tr>`).join('')}</tbody></table></div>`}
 
 /* ---------- network ---------- */
-function netView(){const C=[...S.contacts.values()].sort((a,b)=>CSTAT.indexOf(a.status)-CSTAT.indexOf(b.status)||String(a.company).localeCompare(b.company));
-  const toSend=C.filter(c=>c.status==='To send');const by={};C.forEach(c=>(by[c.company]=by[c.company]||[]).push(c));
-  const first=toSend.find(c=>/manager|lead|head|director/i.test(c.title||''))||toSend[0];
-  return `<section data-view="network"><div class="hello"><div><h1>Network</h1><p>Pick a contact, copy the note and send it on LinkedIn.</p></div>${toSend.length?`<button class="btn pri" data-act="approvebatch">${ico('send')} Review requests (${Math.min(toSend.length,15)})</button>`:''}</div>
-  ${first?`<div class="card soft" style="margin-bottom:18px"><span class="tag acc">Recommended first contact</span><h2 style="margin:10px 0 4px;font-size:22px">${esc(first.name)}</h2><p class="muted" style="margin:0">${esc(first.title||'')} · ${esc(first.company)}${first.why?' · '+esc(first.why):''}</p>${first.note?`<div class="note">${esc(first.note)}</div>`:''}<div class="cta" style="margin-top:6px">${safe(first.linkedin)?`<a class="btn sm" href="${esc(safe(first.linkedin))}" target="_blank" rel="noopener">${ico('ext')} Profile</a>`:''}${first.note?`<button class="btn sm" data-act="cnote:${esc(first.id)}">${ico('copy')} Copy note</button>`:''}<button class="btn sm" data-act="csent:${esc(first.id)}">Mark as contacted</button><button class="btn sm ghost" data-act="cskip:${esc(first.id)}">Skip</button></div></div>`:''}
-  ${C.length?'<p class="small muted">Start with one person per team. Mark them as contacted after you send the note.</p>':''}
-  ${C.length?Object.entries(by).map(([co,L])=>`<div class="sec"><h2>${esc(co)}<span class="faint small">${L.filter(c=>c.status==='To send').length} to send · ${L.length} people</span></h2><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>${L.map(c=>`<tr><td><b>${esc(c.name)}</b>${c.verified===false?' <span class="tag warn" title="Found by web search; check the profile before sending">check</span>':''}</td><td>${esc(c.title||'')}<div class="faint small">for ${esc(c.forRole||'')}</div></td><td><select class="inp" style="padding:5px 8px;font-size:14px;min-height:34px" data-cstat="${esc(c.id)}" aria-label="Status">${CSTAT.map(s=>`<option ${s===c.status?'selected':''}>${s}</option>`).join('')}</select></td><td class="small">${esc(c.why||'')}${c.note?`<div class="faint" style="margin-top:4px">“${esc(c.note)}”</div>`:''}</td><td><span style="display:flex;gap:4px;flex-wrap:wrap">${safe(c.linkedin)?`<a class="btn sm ghost" href="${esc(safe(c.linkedin))}" target="_blank" rel="noopener" title="Open profile">${ico('ext')}</a>`:''}${c.note?`<button class="btn sm ghost" data-act="cnote:${esc(c.id)}" title="Copy note">${ico('copy')}</button>`:''}<button class="btn sm ghost" data-act="cfollow:${esc(c.id)}" title="Follow up in 5 days">${ico('clock')}</button></span></td></tr>`).join('')}</tbody></table></div></div>`).join(''):empty('No contacts yet','Prepare a role on Radar. Any contacts Hyro finds will appear here.')}</section>`}
+const N=window.hyroPeople;
+const net={q:'',co:'',more:false,found:null};
+const people=()=>[...S.contacts.values()];
+/* Waits for new data. A refresh already under way may have started too early, so check for the person and ask again. */
+const reload=async id=>{await db.refresh();if(id&&!S.contacts.has(id))await db.refresh()};
+const bg=()=>S.profile?.background||{orgs:[],schools:[]};
+const theirJobs=c=>jobs().filter(j=>(c.jobIds||[]).includes(j.id)&&!CLOSED.includes(j.stage));
+const jobFor=c=>theirJobs(c)[0]||jobs().find(j=>N.plain(j.company)===N.plain(c.company)&&!CLOSED.includes(j.stage)&&!RADAR.includes(j.stage));
+const nMoves=()=>N.moves(jobs(),people(),bg(),today());
+const face=(name,cls='')=>`<i class="face h${N.hue(name)} ${cls}" aria-hidden="true">${esc(N.initials(name))}</i>`;
+const faces=(names,max=3)=>`<span class="faces">${names.slice(0,max).map(n=>face(n,'xs')).join('')}</span>`;
+/* Contour lines, drawn from the company name, so everyone at one company shares the same ground. */
+function contour(seed){
+  let h=11;for(const c of String(seed))h=(h*33+c.charCodeAt(0))>>>0;
+  const r=n=>{h=(h*1103515245+12345)>>>0;return (h>>>16)%n};
+  const a=r(46)-23,b=r(50)-25,c=r(46)-23,d=r(40)-20;
+  return `<svg class="contour" viewBox="0 0 300 80" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5">${[-1,0,1,2,3,4,5,6].map(i=>`<path d="M-10 ${i*15+a}C50 ${i*15+b-6} 96 ${i*17+c+8} 150 ${i*14+d}S250 ${i*16-a} 310 ${i*15+b}"/>`).join('')}</g></svg>`;
+}
+/* One segment per person: outlined when found, solid once they are connected. */
+function ring(e){
+  const n=Math.min(10,e.people.length),gap=n>1?3.2:0,len=n?100/n-gap:0;
+  const L=[...e.people].sort((a,b)=>N.state(b).step-N.state(a).step);
+  const box='x="3" y="3" width="66" height="66" rx="22" pathLength="100"';
+  return `<svg class="ring" viewBox="0 0 72 72" aria-hidden="true">${n?L.slice(0,n).map((c,i)=>{const s=N.state(c).step;return `<rect ${box} class="${s>=2?'in':s===1?'asked':'found'}" stroke-dasharray="${len} ${100-len}" stroke-dashoffset="${-(i*100/n+gap/2)}"/>`}).join(''):`<rect ${box} class="none" stroke-dasharray="1.6 2.4"/>`}</svg>`;
+}
+const cap=s=>s?s[0].toUpperCase()+s.slice(1):'';
+const linkedinOf=c=>safe(c.linkedin)||N.linkedin(c.name+' '+(c.company||''));
+function stateTag(c){const s=N.state(c);if(!s.label)return'';return `<span class="tag ${s.step>=2?'acc':s.step===1?'warn':''}">${esc(s.label)}</span>`}
+function actionBtn(c,cls=''){const a=N.nextAction(c);return `<button class="btn ${cls}" data-act="${a.act}:${esc(c.id)}:${esc(a.arg)}">${esc(a.label)}</button>`}
+/* The single best reason to talk to this person. */
+function tieLine(c,why){
+  const shared=N.inCommon(c,bg())[0];
+  if(why)return `<p class="tie">${esc(why)}</p>`;
+  if(shared)return `<p class="tie strong">${esc(N.commonText(shared))}</p>`;
+  if(c.mutuals?.length)return `<p class="tie">${faces(c.mutuals,2)}<span>Knows ${esc(N.list(c.mutuals.slice(0,2)))}</span></p>`;
+  if(c.mutualCount&&!(c.why&&['manager','recruiter'].includes(c.kind)))return `<p class="tie"><span>${c.mutualCount} ${c.mutualCount===1?'person':'people'} in common</span></p>`;
+  return c.why?`<p class="tie">${esc(cap(c.why))}</p>`:'';
+}
+function tile(c,why=''){
+  return `<article class="tile h${N.hue(c.company)}">
+    <button class="cover" data-person="${esc(c.id)}" tabindex="-1" aria-hidden="true">${contour(c.company)}</button>
+    ${stateTag(c)}
+    ${face(c.name)}
+    <h3><button data-person="${esc(c.id)}">${esc(c.name)}</button></h3>
+    <p class="role">${esc(c.title||N.KIND[c.kind]||'')}</p>
+    ${net.co?'':`<p class="at">${esc(c.company)}</p>`}
+    ${tieLine(c,why)}
+    ${actionBtn(c,N.state(c).step>=2?'pri':'')}
+  </article>`;
+}
+function netShell(){return `<section data-view="network"><div class="hello"><div><h1>Network</h1><p id="netsub"></p></div><button class="btn" data-act="addperson">Add someone</button></div>
+  <div class="finder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg><input id="nq" type="search" autocomplete="off" placeholder="Search people, companies, schools" aria-label="Search people" value="${esc(net.q)}"></div>
+  <div id="netdyn"></div></section>`}
+function netDyn(){
+  const el=$('#netdyn');if(!el)return;const C=people(),J=jobs(),cos=N.companies(J,C),applying=cos.filter(e=>e.jobs.length),covered=applying.filter(e=>e.people.length).length,inside=applying.filter(e=>e.inside).length;
+  $('#netsub').textContent=!applying.length?'People who can help you get in, and how you’re connected to them.'
+    :inside?`You’re connected at ${inside} of the ${applying.length} companies you’re applying to.`
+    :covered?`You’ve found people at ${covered} of the ${applying.length} companies you’re applying to. Nobody has connected yet.`
+    :`You’re applying to ${applying.length} ${applying.length===1?'company':'companies'} and know nobody there yet.`;
+  const html=net.q.trim()?netSearch(C,cos):netHome(C,J,cos);
+  if(el._html===html)return;
+  const strip=$('.cos')?.scrollLeft||0,act=el.contains(document.activeElement)?document.activeElement.dataset.act||'':'';
+  el._html=html;el.innerHTML=html;
+  if($('.cos'))$('.cos').scrollLeft=strip;
+  if(act)el.querySelector(`[data-act="${CSS.escape(act)}"]`)?.focus({preventScroll:true});
+}
+function netHome(C,J,cos){
+  if(net.co&&!cos.some(e=>e.key===net.co))net.co='';
+  const e=cos.find(x=>x.key===net.co),shown=e?e.people:C;
+  const order=(a,b)=>N.rank(b,J,bg(),today())-N.rank(a,J,bg(),today());
+  const via=N.connectors(shown).filter(x=>x.open.length||x.askedAt);
+  const mv=nMoves();
+  const news=C.flatMap(c=>(c.history||[]).filter(h=>!['added','lookup'].includes(h.kind)).map(h=>({...h,c}))).sort((a,b)=>String(b.at).localeCompare(String(a.at))).filter((h,i,L)=>L.findIndex(x=>x.c.id===h.c.id)===i).slice(0,5);
+  return `${cos.length?`<div class="cos" role="group" aria-label="Companies">${cos.map(x=>`<button class="co" data-act="netco:${esc(x.key)}" aria-pressed="${x.key===net.co}"><span class="mark">${ring(x)}${companyMark(x.name)}</span><b>${esc(x.name)}</b><small>${x.people.length?x.inside?x.inside+' connected':x.people.length+(x.people.length===1?' person':' people'):'No one yet'}</small></button>`).join('')}</div>`:''}
+  <div class="netGrid"><div class="who">${e?companyPage(e,order):C.length?peopleGrid([...C].sort(order)):`<div class="empty"><p>Start with one person</p><p>Search for a company above, or paste a LinkedIn profile you already have open.</p><div class="cta"><button class="btn pri" data-act="addperson">Add someone</button></div></div>`}</div>
+  ${mv.length&&!e?`<section class="movesec"><h2>Good next moves</h2>${mv.map(moveRow).join('')}</section>`:''}
+  ${via.length?`<section class="intros"><h2>People who can introduce you</h2>${via.slice(0,net.more?40:4).map(introRow).join('')}${via.length>4&&!net.more?`<button class="btn sm ghost" data-act="netmore">Show ${via.length-4} more</button>`:''}</section>`:''}
+  ${news.length&&!e?`<section class="news"><h2>Lately</h2><ul>${news.map(h=>`<li>${face(h.c.name,'sm')}<div><button data-person="${esc(h.c.id)}">${esc(h.c.name)}</button><span>${esc(h.text)}, ${esc(ago(h.at))}</span></div></li>`).join('')}</ul></section>`:''}</div>`;
+}
+function peopleGrid(L){const some=L.filter(c=>c.status!=='Not now'),paused=L.filter(c=>c.status==='Not now');
+  return `<div class="tiles">${some.map(c=>tile(c)).join('')}</div>${paused.length?`<details class="paused"><summary>${paused.length} paused</summary><div class="tiles">${paused.map(c=>tile(c)).join('')}</div></details>`:''}`}
+function moveRow(m){
+  const who=m.type==='person'?face(m.person.name):m.type==='intro'?face(m.via.name):companyMark(m.company.name);
+  const btn=m.type==='person'?`<button class="btn sm pri" data-act="${m.act}:${esc(m.person.id)}:${esc(m.arg)}">${esc(m.label)}</button>${m.wait?`<button class="btn sm ghost" data-act="cwait:${esc(m.person.id)}">Not yet</button>`:`<button class="btn sm ghost" data-person="${esc(m.person.id)}">Profile</button>`}`
+    :m.type==='intro'?`<button class="btn sm" data-act="intro:${esc(N.plain(m.via.name))}">Write to ${esc(N.first(m.via.name))}</button>`
+    :`<button class="btn sm" data-act="netco:${esc(m.company.key)}">Look for people</button>`;
+  return `<div class="move">${who}<div><b>${esc(m.title)}</b><p>${esc(m.why)}</p><div class="go">${btn}</div></div></div>`;
+}
+function introRow(x){
+  const who=(x.open.length?x.open:x.knows).slice(0,3);
+  return `<div class="intro">${face(x.name,'sm')}<div><b>${esc(x.name)}</b><p>Knows ${N.list(who.map(c=>`<button data-person="${esc(c.id)}">${esc(c.name)}</button>`))}${net.co?'':' at '+esc(N.list([...new Set(who.map(c=>c.company))]))}</p></div>${x.askedAt?`<span class="tag acc">Asked ${esc(fmtDate(x.askedAt))}</span>`:`<button class="btn sm" data-act="intro:${esc(N.plain(x.name))}">Ask</button>`}</div>`;
+}
+const GROUPS=[['Doing the hiring',['manager','recruiter']],['Would be your teammates',['peer','alumni','other']],['Senior leaders',['leader']]];
+function companyPage(e,order){
+  const open=e.jobs.map(j=>`<button class="roleLink" data-open="${esc(j.id)}">${esc(N.shortRole(j.title))}<small>${esc(STAGE[j.stage]||'')}</small></button>`).join('');
+  return `<header class="coHead h${N.hue(e.name)}">${contour(e.name)}<div>${companyMark(e.name)}<h2>${esc(e.name)}</h2><button class="btn sm" data-act="netco:">Show everyone</button></div></header>
+  ${open?`<div class="roles">${open}</div>`:''}
+  ${GROUPS.map(([t,k])=>{const L=e.people.filter(c=>k.includes(c.kind)).sort(order);return L.length?`<section class="group"><h2>${t}</h2><div class="tiles">${L.map(c=>tile(c)).join('')}</div></section>`:''}).join('')}
+  ${finder(e.name,e.jobs,e.people.length?`Find more people at ${e.name}`:`Find your first person at ${e.name}`)}`;
+}
+/* Live search on the web, plus LinkedIn searches that open in the person's own account. */
+function finder(company,js,title){
+  const role=N.shortRole(js?.[0]?.title),q=`${role?role+' managers and recruiters':'Recruiters and managers'} at ${company}`;
+  return `<section class="beyond"><h2>${esc(title)}</h2>
+    <div class="cta"><button class="btn pri" data-act="findpeople" data-q="${esc(q)}" data-co="${esc(company)}" data-role="${esc(role)}" ${net.found?.busy?'disabled':''}>${net.found?.busy?'Searching…':'Search the web'}</button><button class="btn" data-act="addperson:${esc(N.plain(company))}">Paste a LinkedIn profile</button></div>
+    ${foundList(q)}
+    <h3>Or open a search in your LinkedIn</h3><div class="links">${N.shortcuts(company,js,bg()).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}${ico('ext')}</a>`).join('')}</div></section>`;
+}
+function foundList(q){const f=net.found;if(!f||f.q!==q)return'';
+  if(f.busy)return `<p class="muted" role="status">Reading public work pages. This takes about half a minute.</p>`;
+  if(f.err)return `<div class="note" role="alert">${esc(f.err)}</div>`;
+  if(!f.list.length)return `<p class="muted">No public pages named anyone who fits. Try a job title, or use the LinkedIn searches.</p>`;
+  return `<div class="tiles">${f.list.map((p,i)=>`<article class="tile h${N.hue(p.company)}"><span class="cover">${contour(p.company)}</span>${face(p.name)}<h3>${esc(p.name)}</h3><p class="role">${esc(p.title)}</p><p class="at">${esc(p.company)}</p>${p.why?`<p class="tie">${esc(cap(p.why))}</p>`:''}${safe(p.source)?`<a class="src" href="${esc(safe(p.source))}" target="_blank" rel="noopener">Where Hyro found them</a>`:''}<button class="btn" data-act="addfoundperson:${i}" ${p.added?'disabled':''}>${p.added?'Added':'Add to network'}</button></article>`).join('')}</div>`}
+function netSearch(C,cos){
+  const q=net.q.trim(),hits=C.map(c=>[c,N.match(c,q)]).filter(x=>x[1].hit).sort((a,b)=>N.rank(b[0],jobs(),bg(),today())-N.rank(a[0],jobs(),bg(),today()));
+  const words=N.plain(q),co=words?cos.filter(e=>(' '+e.key).includes(' '+words)):[],via=words?N.connectors(C).filter(x=>(' '+N.plain(x.name)).includes(' '+words)):[];
+  const web=q;
+  return `${co.length?`<div class="cos">${co.map(x=>`<button class="co" data-act="netco:${esc(x.key)}"><span class="mark">${ring(x)}${companyMark(x.name)}</span><b>${esc(x.name)}</b><small>${x.people.length?x.people.length+(x.people.length===1?' person':' people'):'No one yet'}</small></button>`).join('')}</div>`:''}
+  <h2 class="count" role="status">${hits.length?`${hits.length} ${hits.length===1?'person':'people'} in your network`:'Nobody in your network matches'}</h2>
+  ${hits.length?`<div class="tiles wide">${hits.map(([c,m])=>tile(c,m.why)).join('')}</div>`:''}
+  ${via.length?`<section class="intros flat"><h2>Can introduce you</h2>${via.map(introRow).join('')}</section>`:''}
+  <section class="beyond"><h2>Look beyond your network</h2><div class="cta"><button class="btn ${hits.length?'':'pri'}" data-act="findpeople" data-q="${esc(web)}" ${net.found?.busy?'disabled':''}>${net.found?.busy?'Searching…':'Search the web'}</button><a class="btn" href="${esc(N.linkedin(q))}" target="_blank" rel="noopener">Search LinkedIn ${ico('ext')}</a></div>${foundList(web)}</section>`;
+}
+async function findPeople(d){
+  const q=d.q;net.found={q,busy:true,list:[],company:d.co||'',role:d.role||''};netDyn();
+  try{const r=await api('people/search',{query:q,company:d.co||'',role:d.role||''});net.found={...net.found,busy:false,list:(r.people||[]).map(p=>({...p,added:people().some(c=>(p.linkedin&&c.linkedin===p.linkedin)||(N.plain(c.name)===N.plain(p.name)&&N.plain(c.company)===N.plain(p.company)))}))}}
+  catch(e){net.found={...net.found,busy:false,err:e.message||String(e)}}
+  usage('people_search');if(S.view==='network')netDyn();
+}
+async function addFoundPerson(i){const p=net.found?.list?.[i];if(!p)return;
+  const js=jobs().filter(j=>N.plain(j.company)===N.plain(p.company)&&!CLOSED.includes(j.stage)&&!RADAR.includes(j.stage));
+  try{const r=await api('people',{person:p,jobIds:js.map(j=>j.id),forRole:N.shortRole(js[0]?.title),from:'search'});p.added=true;await reload(r.id);netDyn();toast(`${p.name} is in your network`);usage('person_added')}catch(e){toast(e.message||String(e))}}
+
+/* ---------- a person's profile ---------- */
+function openPerson(id,keep){
+  if(!S.contacts.get(id))return;
+  if($('#modal').classList.contains('on'))closeModal();
+  if(!S.sel)drawerTrigger=document.activeElement;
+  S.sel='p:'+id;S.tab='';renderDrawer();
+  const d=$('#drawer');d.classList.add('on');$('#scrim').classList.add('on');d.setAttribute('aria-hidden','false');
+  if(!keep)d.querySelector('.dbody').scrollTop=0;
+  syncLayers();d.querySelector('.x')?.focus({preventScroll:true});usage('open_person')
+}
+function pathTo(c){
+  const me=S.profile?.fullName||S.profile?.name||'You',m=(c.mutuals||[]).slice(0,3),common=N.inCommon(c,bg());
+  if(m.length)return `<div class="path"><span class="node">${face(me,'sm')}<small>You</small></span><i></i><span class="node many">${m.map(n=>`<span>${face(n,'sm')}<small>${esc(n)}</small></span>`).join('')}</span><i></i><span class="node">${face(c.name,'sm')}<small>${esc(N.first(c.name))}</small></span></div>
+    <div class="cta">${m.map(n=>`<button class="btn sm" data-act="intro:${esc(N.plain(n))}">Ask ${esc(N.first(n))} for an introduction</button>`).join('')}</div>`;
+  return `${common.length?'':`<p class="muted">${c.mutualCount?`LinkedIn shows ${c.mutualCount} ${c.mutualCount===1?'person':'people'} you both know. Open the profile to see who, then add their names here so you can ask for an introduction.`:'No one in common yet. If LinkedIn shows a mutual connection, add their name here.'}</p>`}`;
+}
+function renderPerson(id){
+  const c=S.contacts.get(id),d=$('#drawer');if(!c){d.innerHTML='';return}
+  if(d.contains(document.activeElement)&&document.activeElement.matches('input,textarea,select'))return;
+  d.setAttribute('aria-label',c.name);
+  const p=c.profile||{},st=N.state(c),J=theirJobs(c),common=N.inCommon(c,bg());
+  const near=people().filter(x=>x.id!==c.id&&N.plain(x.company)===N.plain(c.company)).sort((a,b)=>N.rank(b,jobs(),bg(),today())-N.rank(a,jobs(),bg(),today())).slice(0,8);
+  const H=[...(c.history||[])].reverse(),org=new Set(bg().orgs.map(N.plain));
+  const shared=new Set(common.map(x=>N.plain(x.name)));
+  const same=d.dataset.job===S.sel,offset=same?d.querySelector('.dbody')?.scrollTop:0,act=d.contains(document.activeElement)?document.activeElement.dataset.act:'';
+  const edit=(k,l)=>`<button class="btn sm ghost" data-act="${k}:${esc(c.id)}">${l}</button>`;
+  d.dataset.job=S.sel;d.dataset.tab='';
+  d.innerHTML=`<div class="dbody person" tabindex="0">
+    <div class="banner h${N.hue(c.company)}">${contour(c.company)}<button class="x" data-act="close" aria-label="Close">×</button></div>
+    <div class="top">${face(c.name,'xl')}<div class="acts">${actionBtn(c,'pri')}<a class="btn" href="${esc(linkedinOf(c))}" target="_blank" rel="noopener">${safe(c.linkedin)?'LinkedIn':'Find on LinkedIn'} ${ico('ext')}</a></div></div>
+    <h2 class="pname">${esc(c.name)}</h2>
+    <p class="headline">${esc(p.headline||[c.title,c.company].filter(Boolean).join(' at '))}</p>
+    <p class="muted facts">${[N.KIND[c.kind],p.location].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}${c.verified?'':'<span class="tag warn">Check the profile before you write</span>'}</p>
+    <ol class="rel" aria-label="Where you stand">${N.STEPS.map((l,i)=>`<li class="${i<st.step?'past':i===st.step?'now':''}" ${i===st.step?'aria-current="step"':''}>${l}</li>`).join('')}</ol>
+    ${c.nextDate&&st.step>0&&st.step<4&&c.nextStep?`<p class="small muted">${esc(c.nextStep)} on ${esc(fmtDate(c.nextDate))}</p>`:''}
+    ${c.why||p.about?`<section><h3>Why ${esc(N.first(c.name))}</h3>${c.why?`<p>${esc(cap(c.why))}.</p>`:''}${p.about?`<p>${esc(p.about)}</p>`:''}</section>`:''}
+    ${J.length?`<section><h3>Can help with</h3><div class="roles">${J.map(j=>`<button class="roleLink" data-open="${esc(j.id)}">${esc(N.shortRole(j.title))}<small>${esc(STAGE[j.stage]||'')}</small></button>`).join('')}</div></section>`:''}
+    <section><h3>How you’re connected ${edit('mutuals',c.mutuals?.length?'Edit':'Add a name')}</h3>${common.map(x=>`<p class="shared">${esc(N.commonText(x))}</p>`).join('')}${pathTo(c)}</section>
+    <section><h3>Career ${p.experience?.length?edit('history','Edit'):''}</h3>
+      ${p.experience?.length?`<ol class="career">${p.experience.map(x=>`<li>${companyMark(x.org)}<div><b>${esc(x.title||x.org)}</b><span>${x.title?esc(x.org):''}</span>${x.dates?`<small>${esc(x.dates)}</small>`:''}</div>${shared.has(N.plain(x.org))?'<span class="tag acc">You too</span>':''}</li>`).join('')}</ol>`
+      :`<p class="muted">No career history yet. It shows where your paths crossed and gives you something real to write about.</p><div class="cta"><button class="btn" data-act="lookup:${esc(c.id)}" ${net.looking===c.id?'disabled':''}>${net.looking===c.id?'Looking…':'Look them up'}</button><button class="btn" data-act="history:${esc(c.id)}">Paste it from LinkedIn</button></div>`}
+      ${p.education?.length?`<h3 class="sub">Education</h3><ol class="career">${p.education.map(x=>`<li>${companyMark(x.school)}<div><b>${esc(x.school)}</b><span>${esc(x.credential||'')}</span></div>${shared.has(N.plain(x.school))?'<span class="tag acc">You too</span>':''}</li>`).join('')}</ol>`:''}
+      ${p.links?.length?`<h3 class="sub">Talks and articles</h3><ul class="reads">${p.links.map(x=>`<li><a href="${esc(safe(x.url))}" target="_blank" rel="noopener">${esc(x.text)}</a>${x.date?` <small>${esc(x.date)}</small>`:''}</li>`).join('')}</ul>`:''}
+      ${p.sources?.length?`<p class="small muted">Read ${p.checkedAt?esc(fmtDate(p.checkedAt))+' ':''}from ${p.sources.map(u=>{let h='';try{h=new URL(u).hostname.replace(/^www\./,'')}catch(e){}return h?`<a href="${esc(safe(u))}" target="_blank" rel="noopener">${esc(h)}</a>`:''}).filter(Boolean).join(', ')}</p>`:''}
+    </section>
+    <section><h3>You and ${esc(N.first(c.name))} ${edit('pnote','Add a note')}</h3>
+      ${c.notes?`<p style="white-space:pre-wrap">${esc(c.notes)}</p>`:''}
+      ${H.length?`<ol class="talk">${H.map(h=>`<li><time>${esc(fmtDate(h.at))}</time><div>${esc(h.text)}${h.body?`<blockquote>${esc(h.body)}</blockquote>`:''}</div></li>`).join('')}</ol>`:'<p class="muted">Nothing yet. Messages you send and replies you log will build up here.</p>'}
+    </section>
+    ${near.length?`<section><h3>Also at ${esc(c.company)}</h3><div class="near">${near.map(x=>`<button data-person="${esc(x.id)}">${face(x.name)}<b>${esc(x.name)}</b><small>${esc(x.title||'')}</small></button>`).join('')}</div></section>`:''}
+    <details class="fix"><summary>Correct or remove</summary><div class="field"><label for="cst">Where you stand</label><select class="inp" id="cst" data-cstat="${esc(c.id)}">${CSTAT.map(s=>`<option ${s===c.status?'selected':''}>${s}</option>`).join('')}</select></div><div class="cta">${c.status==='Not now'?'':`<button class="btn sm" data-act="cset:${esc(c.id)}:Not now">Pause for now</button>`}<button class="btn sm" data-act="rmperson:${esc(c.id)}">Remove from network</button></div></details>
+  </div>`;
+  d.querySelector('.dbody').scrollTop=offset||0;
+  if(act)d.querySelector(`[data-act="${CSS.escape(act)}"]`)?.focus({preventScroll:true});
+}
+
+/* ---------- writing to someone ---------- */
+let msg=null;
+const SENT_AS={connect:['request','Request sent','You sent a connection request','Check if they accepted'],message:['message','Messaged','You sent a message','See if they replied'],referral:['referral','Referral asked','You asked for a referral','See if they can refer you'],nudge:['message',null,'You followed up','See if they replied'],thanks:['message','Referred','You said thank you','']};
+function openCompose(id,kind){const c=S.contacts.get(id);if(!c)return;const j=jobFor(c);msg={id,kind,copied:false};
+  const title={connect:`Connect with ${c.name}`,message:`Message ${c.name}`,referral:`Ask ${N.first(c.name)} for a referral`,nudge:`Follow up with ${c.name}`,thanks:`Thank ${N.first(c.name)}`}[kind];
+  composer({who:c.name,sub:[c.title,c.company].filter(Boolean).join(' at '),title,text:N.draft(kind,c,j,bg()),url:linkedinOf(c),limit:kind==='connect'?N.LIMIT:0,help:''});
+}
+function openIntro(key){const e=N.connectors(people()).find(x=>N.plain(x.name)===key);if(!e)return;if(!e.open.length)e.open=e.knows;
+  msg={intro:e,copied:false};
+  composer({who:e.name,sub:'Knows '+N.list(e.open.slice(0,3).map(c=>c.name)),title:`Ask ${N.first(e.name)} for an introduction`,text:N.introDraft(e,jobFor(e.open[0])),url:N.linkedin(e.name,true),limit:0,help:'Send it wherever you normally talk. A text works too.'});
+}
+function composer(o){openModal(`<div class="mhead">${face(o.who)}<div><h2>${esc(o.title)}</h2><p>${esc(o.sub)}</p></div></div>
+  <div class="field"><label for="mtext">Your message</label><textarea class="inp" id="mtext" rows="6" ${o.limit?`data-limit="${o.limit}"`:''}>${esc(o.text)}</textarea><p class="hint" id="mcount" ${o.limit?'':'hidden'}></p>${o.help?`<p class="hint">${esc(o.help)}</p>`:''}</div>
+  <div class="cta"><a class="btn pri" id="mgo" href="${esc(o.url)}" target="_blank" rel="noopener" data-act="msgcopy">Copy and open LinkedIn</a><button class="btn" id="msent" data-act="msgsent">I sent it</button><button class="btn ghost" data-act="mclose">Not now</button></div>`);countMsg()}
+function countMsg(){const t=$('#mtext'),n=$('#mcount');if(!t||!n||!t.dataset.limit)return;const over=t.value.length-(+t.dataset.limit);n.textContent=over>0?`${over} characters over LinkedIn’s ${t.dataset.limit}-character limit for free accounts`:`${t.value.length} of ${t.dataset.limit} characters`;n.classList.toggle('over',over>0)}
+async function msgSent(){if(!msg)return;const body=$('#mtext')?.value.trim()||'';const m=msg;
+  if(m.intro){for(const c of m.intro.open)await saveContact(c.id,{_event:{kind:'intro',via:m.intro.name,text:`You asked ${m.intro.name} to introduce you`,body}});
+    log(`Asked ${m.intro.name} for an introduction`);closeModal();toast(`Noted. ${N.first(m.intro.name)} could open ${m.intro.open.length===1?'a door':m.intro.open.length+' doors'} for you.`)}
+  else{const c=S.contacts.get(m.id),[kind,to,text,next]=SENT_AS[m.kind],status=to&&N.state({status:to}).step>=N.state(c).step?to:null;
+    await saveContact(m.id,{...(status?{status}:{}),...(m.kind==='connect'?{sentOn:today(),...(body.length<=300?{note:body}:{})}:{}),nextStep:next,nextDate:next?addDays(today(),5):'',_event:{kind,text,body}});
+    log(`${text.replace('You ','').replace(/^./,x=>x.toUpperCase())}: ${c.name}, ${c.company}`);closeModal();toast(next?`Saved. Hyro will remind you on ${fmtDate(addDays(today(),5))}.`:'Saved')}
+  msg=null;usage('message_sent');await db.refresh(true);schedule()}
+async function setStanding(id,status){const c=S.contacts.get(id);if(!c)return;
+  const E={Connected:['accepted','Accepted your request'],Replied:['reply','Wrote back to you'],Referred:['referred','Referred you'],'Not now':['status','You paused this']}[status]||['status','Marked as '+status];
+  const next={Connected:['Say hello',today()],Replied:['Reply',today()],Referred:['',''],'Not now':['','']}[status]||['',''];
+  await saveContact(id,{status,nextStep:next[0],nextDate:next[1],_event:{kind:E[0],text:E[1]}});
+  if(status!=='Not now')log(`${c.name} (${c.company}): ${E[1].toLowerCase()}`);
+  toast({Connected:`Connected with ${N.first(c.name)}. Say hello while it’s fresh.`,Replied:`Good. ${N.first(c.name)} is talking to you.`,Referred:`${N.first(c.name)} referred you.`,'Not now':'Paused'}[status]||'Updated');
+  await db.refresh(true);schedule()}
+
+/* ---------- adding and editing people ---------- */
+function openAddPerson(key){const e=N.companies(jobs(),people()).find(x=>x.key===key);
+  openModal(`<h2>Add someone</h2><p class="muted" style="margin-top:0">A recruiter, a friend of a friend, anyone who could help.</p>
+  <div class="field"><label for="ap_li">LinkedIn profile link</label><input class="inp" id="ap_li" inputmode="url" autocomplete="off" placeholder="https://www.linkedin.com/in/…"></div>
+  <div class="two"><div class="field"><label for="ap_name">Name</label><input class="inp" id="ap_name" autocomplete="off"></div><div class="field"><label for="ap_co">Company</label><input class="inp" id="ap_co" autocomplete="off" value="${esc(e?.name||'')}"></div></div>
+  <div class="field"><label for="ap_title">Job title</label><input class="inp" id="ap_title" autocomplete="off"></div>
+  <div class="field"><label for="ap_kind">How they fit in</label><select class="inp" id="ap_kind">${[['peer','On the team I’d join'],['manager','Runs the team'],['recruiter','Recruiter'],['leader','Senior leader'],['alumni','We share a school or employer'],['other','Something else']].map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></div>
+  <div class="field"><label for="ap_mut">People you both know (optional)</label><input class="inp" id="ap_mut" autocomplete="off" placeholder="Names, separated by commas"></div>
+  <div class="cta"><button class="btn pri" data-act="saveperson">Add to network</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)}
+async function savePerson(){const v=k=>$('#ap_'+k)?.value.trim()||'',company=v('co');
+  if(!v('name')){toast('Add their name first');$('#ap_name').focus();return}if(!company){toast('Add where they work');$('#ap_co').focus();return}
+  const js=jobs().filter(j=>N.plain(j.company)===N.plain(company)&&!CLOSED.includes(j.stage)&&!RADAR.includes(j.stage));
+  try{const r=await api('people',{person:{name:v('name'),company:js[0]?.company||company,title:v('title'),kind:v('kind'),linkedin:v('li')},mutuals:v('mut').split(',').map(x=>x.trim()).filter(Boolean),jobIds:js.map(j=>j.id),forRole:N.shortRole(js[0]?.title)});
+    await reload(r.id);closeModal();toast(r.existing?'Already in your network':'Added to your network');usage('person_added');if(r.id)openPerson(r.id)}catch(e){toast(e.message||String(e))}}
+function openHistory(id){const c=S.contacts.get(id),p=c.profile||{};
+  openModal(`<h2>${esc(N.first(c.name))}’s career</h2><p class="muted" style="margin-top:0">On their LinkedIn profile, select the Experience section, copy it and paste it here. Or type one job per line: title, company, years.</p>
+  <div class="field"><label for="ph_x">Experience</label><textarea class="inp" id="ph_x" rows="8">${esc((p.experience||[]).map(x=>[x.title,x.org,x.dates].filter(Boolean).join(', ')).join('\n'))}</textarea></div>
+  <div class="field"><label for="ph_s">Schools, one per line</label><textarea class="inp" id="ph_s" rows="2" style="min-height:64px">${esc((p.education||[]).map(x=>[x.school,x.credential].filter(Boolean).join(', ')).join('\n'))}</textarea></div>
+  <div class="cta"><button class="btn pri" data-act="savehistory:${esc(id)}">Save</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)}
+async function saveHistory(id){const c=S.contacts.get(id),raw=$('#ph_x').value.trim(),experience=N.parseHistory(raw);
+  if(raw&&!experience.length){toast('Hyro couldn’t read that. Try one job per line: title, company, years.');return}
+  const education=$('#ph_s').value.split('\n').map(l=>{const [school,...r]=l.split(',');return {school:school.trim(),credential:r.join(',').trim()}}).filter(x=>x.school);
+  await saveContact(id,{profile:{...(c.profile||{}),experience,education}});await db.refresh(true);closeModal();
+  const hit=N.inCommon(S.contacts.get(id),bg())[0];toast(hit?N.commonText(hit)+'. Lead with that.':'Career saved');renderDrawer();schedule()}
+function openMutuals(id){const c=S.contacts.get(id);openModal(`<h2>Who do you both know?</h2><p class="muted" style="margin-top:0">LinkedIn shows mutual connections near the top of ${esc(N.first(c.name))}’s profile.</p><div class="field"><label for="pm">Names, separated by commas</label><input class="inp" id="pm" autocomplete="off" value="${esc((c.mutuals||[]).join(', '))}"></div><div class="cta"><button class="btn pri" data-act="savemutuals:${esc(id)}">Save</button><a class="btn" href="${esc(linkedinOf(c))}" target="_blank" rel="noopener">Open LinkedIn ${ico('ext')}</a><button class="btn ghost" data-act="mclose">Cancel</button></div>`)}
+function openNote(id){const c=S.contacts.get(id);openModal(`<h2>Note about ${esc(N.first(c.name))}</h2><div class="field"><label for="pn">What do you want to remember?</label><textarea class="inp" id="pn" rows="4" placeholder="What you talked about, what they offered to do"></textarea></div><div class="cta"><button class="btn pri" data-act="savepnote:${esc(id)}">Save note</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)}
+async function lookUp(id){net.looking=id;renderDrawer();try{const r=await api('people/'+id+'/lookup',{});net.looking='';await db.refresh();toast(r.found?'Career history added':'No public page clearly matched them. Paste it from LinkedIn instead.')}catch(e){net.looking='';openModal(`<h2>Lookup didn’t run</h2><p>${esc(e.message||e)}</p><div class="cta"><button class="btn pri" data-act="history:${esc(id)}">Paste it from LinkedIn</button><button class="btn ghost" data-act="mclose">Close</button></div>`)}renderDrawer()}
+/* The same people, shown inside a job. */
+function jobPeople(j){
+  const P=people().filter(c=>(c.jobIds||[]).includes(j.id)||N.plain(c.company)===N.plain(j.company)).sort((a,b)=>N.rank(b,[j],bg(),today())-N.rank(a,[j],bg(),today()));
+  const via=N.connectors(P).filter(x=>x.open.length||x.askedAt);
+  return `${P.length?`<ul class="plist">${P.map(c=>`<li>${face(c.name)}<div><button data-person="${esc(c.id)}">${esc(c.name)}</button><span>${esc(c.title||'')}</span>${tieLine(c)}</div>${stateTag(c)}${actionBtn(c,'sm')}</li>`).join('')}</ul>`:''}
+  ${via.length?`<section class="intros flat"><h3>People who can introduce you</h3>${via.slice(0,4).map(introRow).join('')}</section>`:''}
+  ${P.length?`<button class="btn" data-act="netgo:${esc(N.plain(j.company))}">Find more people at ${esc(j.company)}</button>`:`<div class="empty"><p>Nobody at ${esc(j.company)} yet</p><p>One person inside can get your application read. Start with a recruiter or someone in the same role.</p><div class="cta"><button class="btn pri" data-act="netgo:${esc(N.plain(j.company))}">Find people at ${esc(j.company)}</button></div></div>`}`;
+}
 
 /* ---------- interviews ---------- */
 function ivView(){const L=jobs().filter(j=>INTV.includes(j.stage)||j.stage==='offer');
@@ -253,7 +500,7 @@ function syncLayers(){
 function restoreTrigger(el){
   if(el?.isConnected&&!el.closest('[inert]'))el.focus({preventScroll:true});
   else{
-    const key=el?.dataset.act?'act':el?.dataset.open?'open':null;
+    const key=el?.dataset.act?'act':el?.dataset.open?'open':el?.dataset.person?'person':null;
     const target=key&&document.querySelector(`[data-${key}="${CSS.escape(el.dataset[key])}"]`);
     (target||$('#drawer.on .x')||$('.brand')).focus({preventScroll:true});
   }
@@ -279,10 +526,11 @@ function progressLine(stage){
 }
 const STEPS=[['extract','Extract and verify the posting'],['evaluate','Evaluate your fit'],['keywords','Pull the keywords that matter'],['research','Research the company and find referral contacts'],['resume','Tailor your resume'],['letter','Write your cover letter'],['answers','Prepare screening answers'],['outreach','Write personalized outreach'],['queue','Queue it for your approval'],['track','Track it automatically']];
 function stepsHtml(j){const p=j.progress||{},done=p.done||[],cur=S.run[j.id]&&S.run[j.id]!=='queued'?S.run[j.id]:(p.running&&p.running!=='queued'?p.running:'');return `<ol class="steps">${STEPS.map(([k,l])=>{const c=done.includes(k)?'done':cur===k?'run':(p.error&&p.failed===k)?'err':'';return `<li class="${c}"><i>${c==='done'?'✓':''}</i>${l}</li>`}).join('')}</ol>${p.error?`<div class="note" style="border-color:var(--bad)">${esc(p.error)}</div>`:''}`}
-function renderDrawer(){const j=S.jobs.get(S.sel);const d=$('#drawer');if(!j){d.innerHTML='';return}
+function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.slice(2));return}
+  const j=S.jobs.get(S.sel);const d=$('#drawer');d.setAttribute('aria-label','Job details');if(!j){d.innerHTML='';return}
   if(d.contains(document.activeElement)&&document.activeElement.matches('input,textarea,select'))return;
   const s=scoreOf(j),busy=!!(S.run[j.id]||j.progress?.running);
-  const tabs=[['overview','Overview'],['docs','Documents'],['answers','Answers'],['people','Outreach'],...(j.prep?[['prep','Prep']]:[]),['timeline','Timeline']];
+  const tabs=[['overview','Overview'],['docs','Documents'],['answers','Answers'],['people','People'],...(j.prep?[['prep','Prep']]:[]),['timeline','Timeline']];
   const previous=d.querySelector('.dbody');
   const same=d.dataset.job===j.id&&d.dataset.tab===S.tab;
   const offset=same?previous?.scrollTop:0;
@@ -309,8 +557,8 @@ function renderDrawer(){const j=S.jobs.get(S.sel);const d=$('#drawer');if(!j){d.
     <h3 style="margin:22px 0 10px;font-size:16px">Resume</h3>${resumeHtml(c)}<h3 style="margin:26px 0 10px;font-size:16px">Cover letter</h3>${letterHtml(c)}`
     :(f.resumePdf?`<p class="muted">This package was built outside Hyro, so its documents live as PDFs in your Drive. Rebuild it here to get an editable preview, screening answers and outreach.</p><button class="btn" data-act="prep:${esc(j.id)}" ${busy?'disabled':''}>Rebuild in Hyro</button>`:empty('No documents yet','Prepare the package and Hyro writes both.'))}`}
   if(S.tab==='answers'){const A=j.answers||[];body+=A.length?A.map((a,i)=>`<div class="qa"><b>${esc(a.q)}</b><p>${esc(a.a)}</p><div class="row"><button class="btn sm ghost" data-act="cpans:${esc(j.id)}:${i}">${ico('copy')} Copy</button></div></div>`).join('')+`<button class="btn" data-act="cpall:${esc(j.id)}">${ico('copy')} Copy all answers</button>`:empty('No screening answers yet','They are written with the package.')}
-  if(S.tab==='people'){const P=[...S.contacts.values()].filter(c=>(c.jobIds||[]).includes(j.id)||c.company===j.company);const o=j.outreach||{};
-    body+=P.length?`<p class="muted small" style="margin-top:0">${P.length} contact${P.length>1?'s':''} at ${esc(j.company)}.${P.length<3?' Fewer than three verified people were found.':''}</p>`+P.map(c=>`<div class="qa"><b>${esc(c.name)} <span class="tag">${esc(c.status||'')}</span></b><p class="muted small">${esc(c.title||'')}${c.why?' · '+esc(c.why):''}</p>${c.note?`<p style="margin-top:6px">“${esc(c.note)}”</p>`:''}<div class="row" style="gap:4px">${safe(c.linkedin)?`<a class="btn sm ghost" href="${esc(safe(c.linkedin))}" target="_blank" rel="noopener">${ico('ext')} Profile</a>`:''}${c.note?`<button class="btn sm ghost" data-act="cnote:${esc(c.id)}">${ico('copy')} Note</button>`:''}<button class="btn sm ghost" data-act="csent:${esc(c.id)}">Mark contacted</button></div></div>`).join(''):empty('No contacts found yet','Hyro searches public pages for the hiring manager, recruiters and people on the team.');
+  if(S.tab==='people'){const o=j.outreach||{};
+    body+=jobPeople(j);
     if(o.peerAsk||o.followUp)body+=`<h3 style="margin:22px 0 10px;font-size:16px">Messages for later</h3>${[['After a peer accepts: referral ask',o.peerAsk],['After the manager accepts',o.managerAfter],['One follow-up, 5–7 days later',o.followUp]].filter(x=>x[1]).map(([t,m],i)=>`<div class="qa"><b>${t}</b><p>${esc(m)}</p><div class="row"><button class="btn sm ghost" data-act="cptext:${esc(j.id)}:${i}">${ico('copy')} Copy</button></div></div>`).join('')}`}
   if(S.tab==='prep'&&j.prep){const p=j.prep;body+=`${p.cheat?`<div class="card soft"><b>Cheat sheet</b><p style="white-space:pre-wrap;margin:6px 0 0">${esc(p.cheat)}</p></div>`:''}${p.overview?`<div class="sec"><h2 style="font-size:17px">Company</h2><p>${esc(p.overview)}</p></div>`:''}${(p.talkingPoints||[]).length?`<div class="sec"><h2 style="font-size:17px">Talking points</h2><ul>${p.talkingPoints.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}<div class="sec"><h2 style="font-size:17px">Likely questions</h2>${(p.questions||[]).map(q=>`<div class="qa"><b>${esc(q.q)}</b><p class="muted small">${esc(q.why||'')}</p><p style="margin-top:6px">${esc(q.answer||'')}</p></div>`).join('')}</div>${(p.weaknesses||[]).length?`<div class="sec"><h2 style="font-size:17px">Soft spots and how to answer</h2>${p.weaknesses.map(w=>`<div class="qa"><b>${esc(w.w)}</b><p>${esc(w.response)}</p></div>`).join('')}</div>`:''}${(p.ask||[]).length?`<div class="sec"><h2 style="font-size:17px">Questions to ask them</h2><ul>${p.ask.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}${p.thankYou?`<div class="sec"><h2 style="font-size:17px">Thank-you note</h2><div class="qa"><p>${esc(p.thankYou)}</p><div class="row"><button class="btn sm ghost" data-act="cpty:${esc(j.id)}">${ico('copy')} Copy</button></div></div></div>`:''}`}
   if(S.tab==='timeline'){const T=[...(j.timeline||[])].reverse();body+=T.length?`<ul class="feed">${T.map(t=>`<li><time>${esc(fmtDate(t.at))}</time><span>${esc(t.text)}</span></li>`).join('')}</ul>`:'<p class="muted">No events yet.</p>'}
@@ -485,11 +733,12 @@ function render(){renderNav();const v=$('#view');
   if(!S.ready||!S.profile){v.innerHTML=S.noDb?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro can't reach your data here</p><p style="margin:0">Check your connection and reload. If it keeps happening, sign out and back in.</p></div>`:S.err?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Still connecting…</p><p style="margin:0">${esc(S.err)}</p></div>`:S.ready&&!S.profile?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro is being set up</p><p style="margin:0">Your account is ready. Finish setup to start.</p></div>`:'<div class="decision" role="status"><div class="eyebrow">Hyro</div><h2>Opening your job queue…</h2></div>';return}
   if(S.view==='home'){if(!v.querySelector('[data-view=home]')){v.innerHTML=homeShell();if(S.draft){compose();$('#qa').value=S.draft;S.draft=''}}homeDyn()}
   else if(S.view==='pipeline'){if(!v.querySelector('[data-view=pipeline]'))v.innerHTML=pipeShell();pipeDyn()}
+  else if(S.view==='network'){if(!v.querySelector('[data-view=network]'))v.innerHTML=netShell();netDyn()}
   else{const a=document.activeElement;
     const current=v.querySelector('.sheet');
     const previous=current?.dataset.job;
     const expanded=current?.querySelector('details')?.open;
-    if(!(v.contains(a)&&a.matches('select,input,textarea')))v.innerHTML=({radar:radarView,network:netView,interviews:ivView,insights:insView,focus:focusView}[S.view]||homeShell)();
+    if(!(v.contains(a)&&a.matches('select,input,textarea')))v.innerHTML=({radar:radarView,interviews:ivView,insights:insView,focus:focusView}[S.view]||homeShell)();
     const sheet=v.querySelector('.sheet');
     if(sheet){
       sheet.dataset.job=queue()[fi]?.id;
@@ -505,8 +754,9 @@ function render(){renderNav();const v=$('#view');
   if(S.sel)renderDrawer();
   if(!S.obShown&&!S.profile.onboarding?.done&&!S.profile.hasFactBank){S.obShown=true;setTimeout(openOnboarding,400)}}
 
-document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],[data-open],[data-act],[data-fill],[data-pipe],[data-ob],[data-fba],[data-ev]');if(!t)return;
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],[data-person],[data-open],[data-act],[data-fill],[data-pipe],[data-ob],[data-fba],[data-ev]');if(!t)return;
   if(t.dataset.go){closeJob();closeModal();go(t.dataset.go);return}
+  if(t.dataset.person){openPerson(t.dataset.person);return}
   if(t.dataset.open){openJob(t.dataset.open);return}
   if(t.dataset.fill){const q=$('#qa');q.value=t.dataset.fill;q.focus();q.setSelectionRange(q.value.length,q.value.length);return}
   if(t.dataset.pipe){S.pipe=t.dataset.pipe;document.querySelectorAll('[data-pipe]').forEach(b=>b.setAttribute('aria-pressed',b===t));render();return}
@@ -537,7 +787,6 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
    case 'fill':fillWithHyro(x);break;
    case 'apv':openApproval(x);break;case 'apvgo':resolveApproval(x,true);break;case 'apvno':resolveApproval(x,false);break;
    case 'apgo':enableAutopilot();break;
-   case 'csentall':{const L=[...S.contacts.values()].filter(c=>c.status==='To send').slice(0,15);for(const c of L)await saveContact(c.id,{status:'Request sent',sentOn:today(),nextStep:'Check if accepted',nextDate:addDays(today(),5)});log(`Sent ${L.length} LinkedIn requests`,'you');closeModal();toast(`Marked ${L.length} as sent. Check-ins set for 5 days.`);schedule();break}
    case 'submitted':openEvidence(x);break;case 'evsave':saveEvidence(x);break;
    case 'snooze':await saveJob(x,{snoozedUntil:addDays(today(),1)},'Snoozed until tomorrow');toast('Snoozed until tomorrow');if(S.view==='focus')render();break;
    case 'skip':await saveJob(x,{stage:'archived'},'Skipped in focus mode');toast('Skipped');render();break;
@@ -545,11 +794,22 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
    case 'cpans':copy(J.answers[+y].a);break;case 'cpall':copy((J.answers||[]).map(q=>q.q+'\n'+q.a).join('\n\n'),'All answers copied');break;
    case 'cptext':{const o=J.outreach||{};copy([o.peerAsk,o.managerAfter,o.followUp].filter(Boolean)[+y]||'');break}
    case 'cpty':copy(J.prep?.thankYou||'');break;
-   case 'cnote':{const c=S.contacts.get(x);copy(c?.note||'','Note copied');break}
-   case 'csent':await saveContact(x,{status:'Request sent',sentOn:today(),nextStep:'Check if accepted',nextDate:addDays(today(),5)});toast('Marked as contacted. Check-in set for 5 days.');schedule();break;
-   case 'cskip':await saveContact(x,{status:'Not now'});schedule();break;
-   case 'cfollow':await saveContact(x,{nextStep:'Follow up',nextDate:addDays(today(),5)});toast('Follow-up set for '+fmtDate(addDays(today(),5)));break;
-   case 'approvebatch':{const L=[...S.contacts.values()].filter(c=>c.status==='To send').slice(0,15);openModal(`<h2>Review LinkedIn requests (${L.length})</h2><p class="muted" style="margin-top:0">LinkedIn doesn't allow automated messages, so these go from your own account: open the profile, press Connect, paste the note if there is one. Keep it under 20 a day.</p>${L.map(c=>`<div class="strip"><div class="t"><b>${esc(c.name)} · ${esc(c.company)}</b><span>${esc(c.title||'')}</span>${c.note?`<span style="display:block;margin-top:4px">“${esc(c.note)}”</span>`:'<span class="faint" style="display:block">Request without a note</span>'}</div>${safe(c.linkedin)?`<a class="btn sm ghost" href="${esc(safe(c.linkedin))}" target="_blank" rel="noopener">${ico('ext')}</a>`:''}${c.note?`<button class="btn sm ghost" data-act="cnote:${esc(c.id)}">${ico('copy')}</button>`:''}<button class="btn sm" data-act="csent:${esc(c.id)}">Sent</button></div>`).join('')}<div class="cta"><button class="btn pri" data-act="csentall">I sent them all</button><button class="btn ghost" data-act="mclose">Close</button></div>`);break}
+   case 'compose':openCompose(x,y);break;case 'intro':openIntro(x);break;
+   case 'msgcopy':{if(msg)msg.copied=true;copy($('#mtext').value,'Copied. Paste it into LinkedIn.');$('#msent').classList.add('pri');$('#mgo').classList.remove('pri');break}
+   case 'msgsent':await msgSent();break;
+   case 'cset':await setStanding(x,y);break;
+   case 'cwait':await saveContact(x,{nextDate:addDays(today(),4)});toast('Hyro will ask again on '+fmtDate(addDays(today(),4)));schedule();break;
+   case 'netco':net.co=net.co===x?'':x;net.q='';net.found=null;if($('#nq'))$('#nq').value='';netDyn();if(net.co)$('.co[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});break;
+   case 'netgo':net.co=x;net.q='';net.found=null;closeJob();if(S.view==='network'){render()}else go('network');break;
+   case 'netmore':net.more=true;netDyn();break;
+   case 'findpeople':findPeople({...t.dataset});break;case 'addfoundperson':t.disabled=true;await addFoundPerson(+x);break;
+   case 'addperson':openAddPerson(x);break;case 'saveperson':await savePerson();break;
+   case 'history':openHistory(x);break;case 'savehistory':await saveHistory(x);break;
+   case 'mutuals':openMutuals(x);break;case 'savemutuals':await saveContact(x,{mutuals:$('#pm').value.split(',').map(n=>n.trim()).filter(Boolean)});closeModal();toast('Saved');renderDrawer();schedule();break;
+   case 'pnote':openNote(x);break;case 'savepnote':{const b=$('#pn').value.trim();if(!b){toast('Write a few words first');break}await saveContact(x,{_event:{kind:'note',text:'Your note',body:b}});closeModal();toast('Note saved');renderDrawer();break}
+   case 'lookup':lookUp(x);break;
+   case 'rmperson':{const c=S.contacts.get(x);openModal(`<h2>Remove ${esc(c.name)}?</h2><p>This deletes their profile, your notes and the message history from Hyro. It can’t be undone. Nothing changes on LinkedIn.</p><div class="cta"><button class="btn pri" data-act="rmgo:${esc(x)}">Remove</button><button class="btn ghost" data-act="mclose">Keep</button></div>`);break}
+   case 'rmgo':try{await api('people/'+x,undefined,'DELETE');S.contacts.delete(x);closeModal();closeJob();await db.refresh(true);toast('Removed')}catch(e){toast(e.message||String(e))}break;
    case 'approveall':{const L=jobs().filter(j=>j.stage==='review');openModal(`<h2>Approve ${L.length} package${L.length>1?'s':''}</h2><p class="muted" style="margin-top:0">Approving moves each one to Ready to submit. Nothing is submitted or sent. Open any to read the documents first.</p>${L.map(j=>`<div class="strip"><div class="t"><b>${esc(j.company)} · ${esc(j.title)}</b><span>${scoreOf(j)!=null?'Score '+scoreOf(j)+' · ':''}${esc(j.pay?.text||'Pay not posted')}</span>${(j.warnings||[]).length?`<span class="faint" style="display:block">${j.warnings.length} thing${j.warnings.length>1?'s':''} to check</span>`:''}</div><button class="btn sm ghost" data-open="${esc(j.id)}">Read</button></div>`).join('')}<div class="cta"><button class="btn pri" data-act="approveallgo">Approve all</button><button class="btn ghost" data-act="mclose">Not yet</button></div>`);break}
    case 'approveallgo':{const L=jobs().filter(j=>j.stage==='review');for(const j of L)await saveJob(j.id,{stage:'ready',nextStep:'Submit the application',nextDate:today()},'You approved the package');log(`Approved ${L.length} packages`,'you');closeModal();toast(`${L.length} approved and queued`);break}
    case 'prepack':buildPrep(x);break;case 'practice':practice();break;case 'prsend':prSend();break;
@@ -563,10 +823,12 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
 document.addEventListener('change',async e=>{const t=e.target;
   if(t.dataset.stage){const id=t.dataset.stage,v=t.value,j=S.jobs.get(id);const patch={stage:v};if(SENT.includes(v)&&!j.appliedAt){openEvidence(id);t.value=j.stage;return}
     if(INTV.includes(v))patch.nextStep='Prepare for the interview';await saveJob(id,patch,`Status → ${STAGE[v]}`);log(`${j.company}: ${STAGE[v]}`,'you',id);toast('Status updated');t.blur()}
-  if(t.dataset.cstat){await saveContact(t.dataset.cstat,{status:t.value,...(t.value==='Request sent'?{sentOn:today(),nextDate:addDays(today(),5)}:{})});toast('Updated');t.blur()}
+  if(t.dataset.cstat){const id=t.dataset.cstat;t.blur();await saveContact(id,{status:t.value,...(t.value==='Request sent'?{sentOn:today(),nextStep:'Check if they accepted',nextDate:addDays(today(),5)}:{}),_event:{kind:'status',text:'Marked as '+t.value}});toast('Updated');schedule()}
   if(t.id==='impfile'){importBackup(t.files[0]);t.value='';return}
   if(t.id==='qaimg'){const f=[...t.files].filter(x=>x.type.startsWith('image/')).slice(0,3);S.img.home=f;$('#imgn').textContent=f.length?f.length+' attached':'Screenshot';t.value=''}});
-document.addEventListener('input',e=>{if(e.target.id==='pq'){S.q=e.target.value;render()}if(e.target.id==='qa'){const q=e.target;q.style.height='auto';q.style.height=Math.min(260,q.scrollHeight)+'px'}});
+document.addEventListener('input',e=>{if(e.target.id==='nq'){net.q=e.target.value;netDyn()}if(e.target.id==='mtext')countMsg();
+  if(e.target.id==='ap_li'&&!$('#ap_name').value)$('#ap_name').value=N.nameFromLink(e.target.value);
+  if(e.target.id==='pq'){S.q=e.target.value;render()}if(e.target.id==='qa'){const q=e.target;q.style.height='auto';q.style.height=Math.min(260,q.scrollHeight)+'px'}});
 document.addEventListener('paste',e=>{if(e.target.id!=='qa')return;const f=[...(e.clipboardData?.files||[])].filter(x=>x.type.startsWith('image/'));if(f.length){e.preventDefault();S.img.home=f.slice(0,3);$('#imgn').textContent=f.length+' attached';toast('Screenshot attached. Press Process.')}});
 document.addEventListener('dragover',e=>{if(S.view==='home')e.preventDefault()});document.addEventListener('drop',e=>{if(S.view!=='home'||!$('#qa'))return;compose();const f=[...(e.dataTransfer?.files||[])].filter(x=>x.type.startsWith('image/'));if(f.length){e.preventDefault();S.img.home=f.slice(0,3);$('#imgn').textContent=f.length+' attached';toast('Screenshot attached. Press Process.')}});
 let gk=0;
@@ -596,6 +858,7 @@ function layerKeys(e){
 document.addEventListener('keydown',e=>{if(layerKeys(e))return;const tag=e.target.tagName,typing=/INPUT|TEXTAREA|SELECT/.test(tag)||e.target.isContentEditable;
   if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&e.target.id==='qa'){e.preventDefault();processInput();return}
   if(e.key==='Enter'&&e.target.id==='rev'){e.preventDefault();revise(S.sel);return}
+  if(e.key==='Enter'&&e.target.id==='nq'){e.preventDefault();$('#netdyn .tile h3 button')?.focus();return}
   if(e.key==='Escape'){if($('#modal').classList.contains('on'))closeModal();else if(S.sel)closeJob();else if(S.view==='focus')go('home');return}
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();closeJob();if(S.view!=='home')go('home');compose();return}
   if(typing||e.metaKey||e.ctrlKey||e.altKey)return;

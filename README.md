@@ -17,7 +17,7 @@ A private, multi-user career agent: paste a job (or let it find them), and Hyro 
 | `src/proxy.ts` | Session refresh, per-request CSP nonce, sign-in and MFA enforcement |
 | `src/lib/` | Server logic: AI gateway, prompts, pipeline, queue, discovery, documents, importer, automation |
 | `src/app/api/` | Authenticated API routes (every handler derives the user from the session) |
-| `public/app/` | The interface (V1 design) and its data runtime: no prompts or personal data |
+| `public/app/` | The interface, its data runtime and the network logic (`people.js`: who to reach, shared background, introductions, drafts). No prompts or personal data |
 | `tests/` | `npm test` (unit) and `npm run test:db` (RLS isolation against a local Postgres) |
 | `docs/` | Security model, operations, costs, and policy drafts |
 

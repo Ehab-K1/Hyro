@@ -62,7 +62,7 @@ async function endpoint(): Promise<{ url: string; headers: Record<string, string
  */
 export async function claude(opts: {
   userId: string; purpose: string; system: string; messages: Msg[];
-  model?: string; maxTokens?: number; webSearch?: boolean; timeoutMs?: number;
+  model?: string; maxTokens?: number; webSearch?: boolean; maxSearches?: number; timeoutMs?: number;
 }) {
   await assertBudget(opts.userId);
   const model = opts.model ?? modelFor(opts.purpose);
@@ -70,7 +70,7 @@ export async function claude(opts: {
   const body: Record<string, unknown> = {
     model: ep.model(model), max_tokens: opts.maxTokens ?? 4000, system: opts.system, messages: opts.messages,
   };
-  if (opts.webSearch) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }];
+  if (opts.webSearch) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: opts.maxSearches ?? 1 }];
   const res = await fetch(ep.url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...ep.headers },
