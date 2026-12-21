@@ -79,7 +79,11 @@ export async function claude(opts: {
   });
   if (res.status === 402) throw new BudgetError('Hyro has reached its monthly AI spending cap. It resets on the 1st.');
   if (res.status === 429) throw new HttpError(429, 'The AI service is busy. Hyro will retry shortly.');
-  if (!res.ok) throw new Error(`AI provider ${provider()} answered ${res.status}`);
+  if (!res.ok) {
+    // Keep the provider's own reason (it never contains our prompt or user data), so failures are diagnosable.
+    let why = ''; try { const j = await res.json() as { error?: { message?: string; type?: string } }; why = [j.error?.type, j.error?.message].filter(Boolean).join(': '); } catch { /* no body */ }
+    throw new Error(`AI provider ${provider()} answered ${res.status}${why ? ' (' + why.slice(0, 240) + ')' : ''}`);
+  }
   const data = await res.json() as {
     content: { type: string; text?: string }[];
     usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; server_tool_use?: { web_search_requests?: number } };
