@@ -84,16 +84,10 @@ const arrivals=new Set();
 // A first snapshot (including a restored search) never earns a celebration.
 const confirmedStages=new Map();
 const milestoneCopy={review:'Ready for your review',interviewing:'Interview secured',offer:'Offer received'};
-let momentTimer;
+// Keep background updates available to screen readers without covering the page.
 function showMoment(job){
-  const node=$('#hyroMoment'), mark=$('.side .hyro-word');
-  if(!node||!mark)return;
-  const label=document.createElement('span');
-  label.textContent=milestoneCopy[job.stage]+(job.company?' · '+job.company:'');
-  node.dataset.moment=job.stage;
-  node.replaceChildren(mark.cloneNode(true),label);
-  clearTimeout(momentTimer);
-  momentTimer=setTimeout(()=>{node.replaceChildren();delete node.dataset.moment},3900);
+  const node=$('#hyroMoment');
+  if(node)node.textContent=milestoneCopy[job.stage]+' · '+job.company;
 }
 function updateStages(jobs){
   const moments=[];
@@ -110,7 +104,7 @@ function updateStages(jobs){
   if(moments.length)showMoment(moments.sort((a,b)=>order.indexOf(b.stage)-order.indexOf(a.stage))[0]);
 }
 // Keep the launch layer outside the live view so a fast snapshot cannot
-// interrupt the entrance. A slow response finishes the current scan first.
+// interrupt the entrance. Slow loads reveal the page from the far end of the rail.
 function beginLaunch(){
   const box=$('.hyro-opening'), target=$('.side .hyro-word');
   if(!box||!target)return;
@@ -132,16 +126,31 @@ function beginLaunch(){
   reduce.addEventListener('change',remove);
   async function settle(){
     const dot=mark.querySelector('.hyro-dot');
-    for(const effect of dot.getAnimations()){
-      if(effect.animationName==='hyroScan'){
-        const {progress,currentIteration}=effect.effect.getComputedTiming();
-        // A pending scan can be skipped. A visible pass must land back on the y.
-        if(progress==null){effect.cancel();continue}
-        effect.effect.updateTiming({iterations:currentIteration+1});
-      }
-    }
-    await Promise.allSettled(dot.getAnimations().map(effect=>effect.finished));
+    const effects=dot.getAnimations();
+    const scan=effects.find(effect=>effect.animationName==='hyroScan');
+    const sweeping=scan&&scan.effect.getComputedTiming().progress!=null;
+    if(!sweeping)scan?.cancel();
+    await Promise.allSettled(effects.filter(effect=>sweeping||effect!==scan).map(effect=>effect.finished));
     if(!box.isConnected)return;
+    if(sweeping){
+      // Continue from the actual dot centre, even after a resize. The same
+      // circle covers the furthest corner before revealing the rendered view.
+      const rect=dot.querySelector('circle').getBoundingClientRect();
+      const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+      const radius=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));
+      const disc=document.createElement('div');
+      disc.className='hyro-wipe';
+      box.append(disc);
+      await disc.animate([
+        {clipPath:`circle(${rect.width/2}px at ${x}px ${y}px)`},
+        {clipPath:`circle(${radius+2}px at ${x}px ${y}px)`}
+      ],{duration:530,easing:'cubic-bezier(.5,0,.23,1)',fill:'forwards'}).finished;
+      if(!box.isConnected)return;
+      box.classList.add('hyro-uncover');
+      await disc.animate([{opacity:1},{opacity:0}],
+        {duration:350,easing:'ease-out',fill:'forwards'}).finished;
+      return;
+    }
     const from=mark.getBoundingClientRect(),to=target.getBoundingClientRect();
     if(!from.width||!to.width||to.bottom<=0)return;
     target.style.opacity='0';
@@ -617,11 +626,43 @@ function closeJob(){
   syncLayers();restoreTrigger(drawerTrigger);
   $('#drawer').setAttribute('aria-hidden','true');
 }
+const journeyStages=['review','ready','submitted','screening','interviewing','final','offer'];
 function progressLine(stage){
-  const active=stage==='review'?2:stage==='ready'?3:stage==='submitted'?4:-1;
-  if(active<0)return '';
-  return '<ol class="journey">'+['Matched','Prepared','Review','Submit'].map((label,i)=>
-    `<li ${i===active?'aria-current="step"':''}><i>${i<active?ico('check'):i+1}</i>${label}</li>`).join('')+'</ol>';
+  if(!journeyStages.includes(stage))return '';
+  const index={review:0,ready:0,submitted:1,screening:1,interviewing:2,final:2,offer:3}[stage];
+  const prompt={
+    review:'Check your drafts before you approve them.',
+    ready:'Your drafts are approved. Submit when you’re ready.',
+    submitted:'Application sent. Watch for a reply.',
+    screening:'Get ready for the recruiter call.',
+    interviewing:'Interview secured. Get ready for the conversation.',
+    final:'Final round. Revisit your strongest examples.'
+  };
+  const labels=['Review','Submitted','Interview','Offer'];
+  const details=stage==='offer'
+    ? '<details class="offer-review"><summary>Review your offer</summary><ul><li>Compare base pay, bonus and equity.</li><li>Check benefits, time off and start date.</li><li>Confirm the deadline to reply in writing.</li></ul></details>'
+    : `<p>${prompt[stage]}</p>`;
+  return `<section class="hyro-path" data-step="${index}" data-state="${stage}" aria-label="Application progress">
+    <ol>${labels.map((label,n)=>`<li ${n===index?'aria-current="step"':''}><i>${n===index&&stage==='interviewing'?'<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-9"/></svg>':''}</i>${label}</li>`).join('')}</ol>
+    ${details}
+  </section>`;
+}
+function advancePath(drawer,from,preparing){
+  const path=drawer.querySelector('.hyro-path');
+  if(!path||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const index=Number(path.dataset.step);
+  if(!preparing&&(!Number.isInteger(from)||index<=from))return;
+  const active=path.querySelector('[aria-current] i');
+  const rail=path.querySelector('ol');
+  const to=active.getBoundingClientRect();
+  const distance=preparing?preparing.right-to.left-to.width/2:(from-index)*rail.clientWidth/4;
+  const rise=preparing?preparing.top+preparing.height/2-to.top-to.height/2:0;
+  path.style.setProperty('--start',preparing?'0%':(from*25)+'%');
+  active.animate?.([{transform:`translate(${distance}px,${rise}px) scale(.55)`},{transform:'none'}],
+    {duration:460,easing:'cubic-bezier(.2,.7,.2,1)'});
+  path.classList.add('advancing');
+  Promise.allSettled(path.getAnimations({subtree:true}).map(a=>a.finished))
+    .then(()=>path.classList.remove('advancing'));
 }
 const STEPS=[['extract','Extract and verify the posting'],['evaluate','Evaluate your fit'],['keywords','Pull the keywords that matter'],['research','Research the company and find referral contacts'],['resume','Tailor your resume'],['letter','Write your cover letter'],['answers','Prepare screening answers'],['outreach','Write personalized outreach'],['queue','Queue it for your approval'],['track','Track it automatically']];
 function preparationMeter(j){
@@ -641,7 +682,10 @@ function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.sl
   const tabs=[['overview','Overview'],['docs','Documents'],['answers','Answers'],['people','People'],...(j.prep?[['prep','Prep']]:[]),['timeline','Timeline']];
   const previous=d.querySelector('.dbody');
   const same=d.dataset.job===j.id&&d.dataset.tab===S.tab;
-  const before=same&&d.querySelector('.hyro-progress i')?.style.width;
+  const priorStep=same?Number(previous?.querySelector('.hyro-path')?.dataset.step):NaN;
+  const oldMeter=same?d.querySelector('.hyro-progress i'):null;
+  const before=oldMeter?.style.width;
+  const oldRect=oldMeter?.getBoundingClientRect();
   const offset=same?previous?.scrollTop:0;
   const focused=d.contains(document.activeElement)?document.activeElement.dataset.act:null;
   const completed=same?d.querySelectorAll('.steps .done').length:0;
@@ -653,7 +697,7 @@ function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.sl
     const req=r=>`<div class="req"><i class="${esc(r.status==='proven'?'met':r.status)}"></i><div>${esc(r.text)}${r.kind==='must'?' <span class="tag">Must have</span>':''}<small>${esc(r.evidence||'')}</small></div></div>`;
     const facts=[['Pay',G.pay(j.pay?.text)],['Where',G.place(j.location)],['Next',j.nextStep?G.first(j.nextStep)+(j.nextDate>=today()?', '+fmtDate(j.nextDate):''):'']].filter(r=>r[1]);
     const all=[['Pay',j.pay?.text],['Location',j.location],['Work mode',j.workMode],['Type',j.employmentType],['Posted',j.postedAt?fmtDate(j.postedAt):''],['Closes',j.closingDate],['Req ID',j.reqId],['Source',j.source],['Next step',j.nextStep]].filter(r=>r[1]);
-    body+=`${progressLine(j.stage)}
+    body+=`${busy?'':progressLine(j.stage)}
     ${s!=null?`<div class="fitPanel"><strong style="--fit:${Math.max(0,Math.min(100,s))}%"><span>${esc(s)}</span></strong><div><b>${s>=80?'Strong match':s>=60?'Worth a look':'Stretch role'}</b>${R.length?`<br>You meet ${ok} of ${R.length} requirements${near?`, and ${near} more ${near===1?'is':'are'} close`:''}`:''}</div></div>`:''}
     ${facts.length?`<dl class="glance">${facts.map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`:''}
     ${j.eligibility?.knockouts?.length?`<div class="sec"><h3>${j.eligibility.status==='blocked'?'This could rule you out':'Check you’re eligible'}</h3>${j.eligibility.knockouts.map(k=>`<div class="req"><i class="${k.severity==='blocker'?'gap':'transferable'}"></i><div>${esc(k.text)}</div></div>`).join('')}</div>`:''}
@@ -686,17 +730,20 @@ function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.sl
     ?`<button class="btn pri" data-act="approve:${esc(j.id)}">Approve package</button><span class="small muted">This won’t submit it.</span>`
     :`<button class="btn pri" data-act="tab:docs">Review documents ${ico('arrow')}</button><button class="btn ghost" data-act="approve:${esc(j.id)}">Approve package</button>`;
   else if(st==='ready')foot=`${safe(j.applyUrl||j.url)?`<a class="btn" href="${esc(safe(j.applyUrl||j.url))}" target="_blank" rel="noopener">${ico('ext')} Open posting</a>`:''}<button class="btn" data-act="fill:${esc(j.id)}">${ico('form')} Fill with Hyro</button><button class="btn pri" data-act="submitted:${esc(j.id)}">${ico('check')} I submitted it</button>`;
+  else if(['interviewing','final'].includes(st)&&S.tab!=='prep')foot=`<button class="btn pri" data-act="prepack:${esc(j.id)}" ${busy?'disabled':''}>${j.prep?'Open prep':'Build prep pack'} ${ico('arrow')}</button>`;
   else if(st==='verify')foot=`<button class="btn pri" data-act="submitted:${esc(j.id)}">Confirm it went through</button>`;
   foot+=`<span style="flex:1"></span><select class="inp" style="width:auto;min-height:44px;padding:6px 10px" data-stage="${esc(j.id)}" aria-label="Status">${STAGES.map(([k,l])=>`<option value="${k}" ${k===st?'selected':''}>${l}</option>`).join('')}</select>${!CLOSED.includes(st)&&!SENT.includes(st)?`<button class="btn ghost" data-act="snooze:${esc(j.id)}">Snooze</button>`:''}`;
   d.innerHTML=`<div class="dhead"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="co">${esc(j.company)}${safe(j.url)?` <a href="${esc(safe(j.url))}" target="_blank" rel="noopener" class="faint">See posting</a>`:''}</div><h2>${esc(j.title)}</h2><div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${s!=null&&S.tab!=='overview'?`<span class="tag ${s>=80?'acc':''}">Score ${s}</span>`:''}${payTag(j)}<span class="tag">${esc(STAGE[st]||st)}</span>${j.family?`<span class="tag">${esc(FAMILY[j.family]||j.family)}</span>`:''}</div></div><button class="x" data-act="close" aria-label="Close">×</button></div>
   <div class="tabs" role="tablist" aria-label="Job sections">${tabs.map(([k,l])=>`<button class="tab" role="tab" id="section-${k}" aria-controls="jobPanel" tabindex="${S.tab===k?0:-1}" aria-selected="${S.tab===k}" data-act="tab:${k}">${l}</button>`).join('')}</div></div>
   <div class="dbody" id="jobPanel" role="tabpanel" tabindex="0" aria-labelledby="section-${S.tab}">${body}</div><div class="dfoot">${foot}</div>`;
   reopen(d,folds);
+
   const meter=d.querySelector('.hyro-progress i');
   if(before&&meter&&before!==meter.style.width&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     meter.animate?.([{width:before},{width:meter.style.width}],{duration:270,easing:'ease-out'});
   }
   d.querySelector('.dbody').scrollTop=offset||0;
+  advancePath(d,priorStep,oldRect);
   const tab=d.querySelector('[aria-selected=true]');
   if(tab)d.querySelector('.tabs').scrollLeft=tab.offsetLeft-18;
   if(focused){
@@ -981,7 +1028,11 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
   }});
 document.addEventListener('change',async e=>{const t=e.target;
   if(t.dataset.stage){const id=t.dataset.stage,v=t.value,j=S.jobs.get(id);const patch={stage:v};if(SENT.includes(v)&&!j.appliedAt){openEvidence(id);t.value=j.stage;return}
-    if(INTV.includes(v))patch.nextStep='Prepare for the interview';await saveJob(id,patch,`Status → ${STAGE[v]}`);log(`${j.company}: ${STAGE[v]}`,'you',id);toast('Status updated');t.blur()}
+    if(INTV.includes(v))patch.nextStep='Prepare for the interview';
+    if(!await saveJob(id,patch,`Status → ${STAGE[v]}`)){t.value=j.stage;return}
+    log(`${j.company}: ${STAGE[v]}`,'you',id);
+    if(!Object.hasOwn(milestoneCopy,v))toast('Status updated');
+    t.blur();schedule()}
   if(t.dataset.cstat){const id=t.dataset.cstat;t.blur();await saveContact(id,{status:t.value,...(t.value==='Request sent'?{sentOn:today(),nextStep:'Check if they accepted',nextDate:addDays(today(),5)}:{}),_event:{kind:'status',text:'Marked as '+t.value}});toast('Updated');schedule()}
   if(t.id==='impfile'){importBackup(t.files[0]);t.value='';return}
   if(t.id==='qaimg'){const f=[...t.files].filter(x=>x.type.startsWith('image/')).slice(0,3);S.img.home=f;$('#imgn').textContent=f.length?f.length+' attached':'Screenshot';t.value=''}});

@@ -32,6 +32,8 @@ try {
       await visit('?state=delayed');
       await page.waitForSelector('[data-view=home]');
       assert.equal(await page.locator('.hyro-opening').count(),1);
+      await page.waitForSelector('.hyro-wipe');
+      assert.equal(await page.locator('.hyro-opening .hyro-dot').evaluate(el=>el.getBoundingClientRect().left>innerWidth/2),true);
       await page.waitForSelector('.hyro-opening',{state:'detached'});
       assert(await page.evaluate(()=>performance.now()>=2700));
       await page.unroute('**/fixture.js');
@@ -64,22 +66,27 @@ try {
     await update('pause');
     await page.waitForSelector('[data-act="resume:j2"]');
     await count(4);
-    for(const stage of ['review','interviewing','offer']){
+    for(const stage of ['review','submitted','interviewing','offer']){
       await update(stage);
-      const notice=page.locator('#hyroMoment[data-moment="'+stage+'"]');
-      await notice.waitFor();
-      assert(await notice.evaluate(el=>{
-        const banner=el.getBoundingClientRect();
-        const close=document.querySelector("#drawer .x").getBoundingClientRect();
-        return banner.top>close.bottom || banner.right<close.left;
-      }));
-      const mark=await notice.locator('svg').elementHandle();
-      await update(stage);
-      assert(await mark.evaluate(e=>e.isConnected),'repeat snapshot replayed milestone');
-      await page.waitForTimeout(900);
-      if(stage==='interviewing')assert.equal(await notice.locator('.hyro-check').evaluate(e=>getComputedStyle(e).visibility),'visible');
-      if(stage==='offer')assert.equal(await notice.locator('svg').evaluate(e=>getComputedStyle(e).color),'rgb(255, 105, 43)');
+      const path=page.locator('.hyro-path[data-state="'+stage+'"]');
+      await path.waitFor();
+      assert.equal(await page.locator('#hyroMoment svg').count(),0);
+      assert.equal(await path.locator('[aria-current]').count(),1);
+      if(stage==='review')await page.locator('.dfoot [data-act="tab:docs"]').waitFor();
+      if(stage==='interviewing'){
+        await path.locator('[aria-current] svg').waitFor();
+        await page.locator('.dfoot [data-act="prepack:j2"]').waitFor();
+      }
+      if(stage==='offer'){
+        await path.locator('summary').click();
+        await path.locator('ul').waitFor();
+      }
+      await page.waitForTimeout(850);
       await shot(stage);
+      await update(stage);
+      await page.waitForTimeout(130);
+      assert.equal(await path.evaluate(el=>el.classList.contains('advancing')),false);
+      if(stage==='offer')assert(await path.locator('ul').isVisible());
     }
     assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
     await page.close();
