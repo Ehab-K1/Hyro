@@ -60,6 +60,19 @@ export function factGuard(generated: string, sources: string, unsure: string[] =
   return out.slice(0, 12);
 }
 
+type Written = { resume: { headline: string; summary: string; roles: { bullets: string[] }[]; projects?: { bullets: string[] }[] }; letter: { hook?: string[] | null; paragraphs: string[] } };
+/**
+ * Warnings for a finished application. It only warns; it never changes a word.
+ * The job ad and company research can back up what is said about the employer, but never what is said about the person.
+ */
+export function applicationWarnings(c: Written, own: string, about: string, unsure: string[] = []) {
+  const resume = [c.resume.headline, c.resume.summary, ...c.resume.roles.flatMap((r) => r.bullets), ...(c.resume.projects ?? []).flatMap((r) => r.bullets)];
+  const letter = [...(c.letter.hook ?? []), ...c.letter.paragraphs]; const numbers = (t: string, src: string) => factGuard(t, src).filter((w) => w.startsWith('Unverified number: ')).map((w) => w.slice(19));
+  const mine = [...resume, ...letter.flatMap((p) => p.split(/(?<=[.!?])\s+/)).filter((s) => /\b(I|my|me)\b/.test(s))].join(' \n ');
+  const known = new Set(numbers(mine, own + ' ' + about)); const borrowed = numbers(mine, own).filter((n) => !known.has(n));
+  return [...borrowed.map((n) => `“${n}” is in the job ad, not in your facts`), ...factGuard([...resume, ...letter].join(' \n '), own + ' ' + about, unsure)].slice(0, 12);
+}
+
 export function shortTitle(t: string) {
   return String(t || '').replace(/\(.*?\)/g, '').replace(/Sales Development Representative/i, 'SDR').replace(/Business Development Representative/i, 'BDR').replace(/Account Executive/i, 'AE').split(/[,|–-]/)[0].trim();
 }

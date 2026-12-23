@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { loadBundle } from '@/lib/profile';
 import { claudeJson } from '@/lib/ai/gateway';
 import { writerSystem, revisePrompt } from '@/lib/ai/prompts';
-import { factGuard } from '@/lib/scoring';
+import { applicationWarnings } from '@/lib/scoring';
 
 export const maxDuration = 180;
 
@@ -25,8 +25,8 @@ export const POST = route(async ({ user, req, params }) => {
   (w.projectBullets ?? []).forEach((x: unknown, i: number) => { if (c.resume.projects?.[i] && Array.isArray(x) && x.length) c.resume.projects[i].bullets = x.slice(0, 4); });
   if (Array.isArray(w.skills) && w.skills.length) c.resume.skills = w.skills.filter((x: unknown) => Array.isArray(x) && x.length === 2);
   if (w.letter) { if (w.letter.greeting) c.letter.greeting = w.letter.greeting; if (w.letter.hook?.length) c.letter.hook = w.letter.hook.slice(0, 2); if (w.letter.paragraphs?.length) c.letter.paragraphs = w.letter.paragraphs; }
-  const all = [c.resume.headline, c.resume.summary, ...c.resume.roles.flatMap((r: any) => r.bullets), ...(c.letter.hook ?? []), ...c.letter.paragraphs].join(' \n ');
-  const warnings = factGuard(all, [JSON.stringify(b.facts), JSON.stringify(b.experiences), j.jd_text ?? '', JSON.stringify(j.research ?? {})].join(' '));
+  const own = [b.facts, b.experiences, b.education, b.projects, b.skills].map((x) => JSON.stringify(x)).join(' ');
+  const warnings = applicationWarnings(c, own, `${j.jd_text ?? ''} ${JSON.stringify(j.research ?? {})}`);
   await a.from('jobs').update({ content: c, warnings } as never).eq('id', params.id).eq('user_id', user.id);
   await a.from('job_events').insert({ user_id: user.id, job_id: params.id, kind: 'hyro', text: 'Revised: ' + String(w.changed || inst).slice(0, 300) } as never);
   return { ok: true, changed: w.changed ?? '' };

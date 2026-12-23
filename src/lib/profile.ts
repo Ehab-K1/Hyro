@@ -24,7 +24,8 @@ export async function loadBundle(userId: string) {
     prefs: (prefs ?? {}) as Record<string, any>,
     settings: (settings ?? {}) as Record<string, any>,
     experiences: (experiences ?? []) as Record<string, any>[],
-    facts: (facts ?? []) as Record<string, any>[],
+    // Removed, private and unsettled facts never reach a prompt.
+    facts: ((facts ?? []) as Record<string, any>[]).filter((f) => (f.status ?? 'active') === 'active' && f.basis !== 'ai_suggestion' && (f.use_rule ?? 'applications') === 'applications'),
     education: (education ?? []) as Record<string, any>[],
     skills: (skills ?? []) as Record<string, any>[],
     certifications: (certifications ?? []) as Record<string, any>[],
@@ -47,7 +48,7 @@ export function factText(b: Bundle): string {
   L.push('', 'WORK HISTORY (titles and dates are fixed; never change them)');
   for (const x of b.experiences) {
     L.push(`- ${x.title} | ${x.organization} | ${x.display_dates || [x.start_date, x.end_date].filter(Boolean).join(' – ')}${x.description ? ' | ' + x.description : ''}`);
-    for (const f of b.facts.filter((f) => f.experience_id === x.id && f.kind !== 'not_on_record')) L.push(`  • ${f.text}`);
+    for (const f of b.facts.filter((f) => f.experience_id === x.id && f.kind !== 'not_on_record')) L.push(`  • ${f.text}${partNote(f)}`);
   }
   const metrics = b.facts.filter((f) => f.kind === 'metric');
   if (metrics.length) { L.push('', 'NUMBERS (the only figures that may be cited)'); metrics.forEach((f, i) => L.push(`${i}: ${f.metric_value} — ${f.metric_label}${f.text && f.text !== f.metric_label ? ' (' + f.text + ')' : ''}`)); }
@@ -73,6 +74,12 @@ export function factText(b: Bundle): string {
   if (p.voice_notes) L.push('', 'HOW THEY WANT TO SOUND', p.voice_notes);
   return L.join('\n');
 }
+
+/** Tells the writer how far a fact goes, in the person's own terms. */
+const partNote = (f: Record<string, any>) => {
+  const n = [f.part === 'helped' ? 'they helped; never say led or managed' : f.part === 'took_part' ? 'they took part only' : '', f.state === 'ongoing' ? 'still in progress' : f.state === 'planned' ? 'a plan, not done' : f.state === 'practice' ? 'practice, not real work' : ''].filter(Boolean);
+  return n.length ? ` [${n.join('; ')}]` : '';
+};
 
 /** Preferences as compact JSON for prompts (no contact details). */
 export function prefLine(b: Bundle) {

@@ -4,7 +4,7 @@ import { loadBundle, floorOf, targetOf, type Bundle } from '@/lib/profile';
 import { claudeJson, type Block } from '@/lib/ai/gateway';
 import * as P from '@/lib/ai/prompts';
 import { fetchPosting } from '@/lib/postings';
-import { computeScore, factGuard, shortTitle } from '@/lib/scoring';
+import { applicationWarnings, computeScore, shortTitle } from '@/lib/scoring';
 
 type Job = Record<string, any>;
 const STEPS = ['extract', 'evaluate', 'keywords', 'research', 'resume', 'letter', 'answers', 'outreach', 'queue', 'track'] as const;
@@ -57,10 +57,6 @@ export function assemble(b: Bundle, job: Job, w: Record<string, any>) {
       stats: (w.letter?.stats ?? []).map(st).filter(Boolean).slice(0, 3), paragraphs: (w.letter?.paragraphs ?? []).filter(Boolean), closing: 'Sincerely,',
     },
   };
-}
-
-function contentText(c: ReturnType<typeof assemble>) {
-  return [c.resume.headline, c.resume.summary, ...c.resume.roles.flatMap((r) => r.bullets), ...c.resume.projects.flatMap((r) => r.bullets), ...(c.letter.hook ?? []), ...c.letter.paragraphs].join(' \n ');
 }
 
 /**
@@ -156,8 +152,8 @@ export async function runPipeline(userId: string, jobId: string, opts: { full: b
       await running('resume');
       const w = await claudeJson<Record<string, any>>({ userId, purpose: 'write', system: P.writerSystem(b), messages: [{ role: 'user', content: P.writePrompt(b, job) }], maxTokens: 9000, timeoutMs: 200_000 });
       const content = assemble(b, job, w);
-      const sources = [JSON.stringify(b.facts), JSON.stringify(b.experiences), JSON.stringify(b.education), job.jd_text ?? '', JSON.stringify(job.research ?? {})].join(' ');
-      await mark('resume', { content, answers: (w.answers ?? []).filter((x: any) => x?.q), outreach: w.outreach ?? {}, warnings: factGuard(contentText(content), sources, w.unverified ?? []) }, 'Tailored the resume');
+      const own = [b.facts, b.experiences, b.education, b.projects, b.skills].map((x) => JSON.stringify(x)).join(' '); const about = `${job.jd_text ?? ''} ${JSON.stringify(job.research ?? {})}`;
+      await mark('resume', { content, answers: (w.answers ?? []).filter((x: any) => x?.q), outreach: w.outreach ?? {}, warnings: applicationWarnings(content, own, about, w.unverified ?? []) }, 'Tailored the resume');
       await mark('letter', {}, 'Wrote the cover letter');
       await mark('answers', {}, 'Prepared screening answers');
       const o = w.outreach ?? {};
