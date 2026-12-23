@@ -619,3 +619,55 @@ span.cover{cursor:default!important}
  .pipe td:nth-child(4),.pipe td:nth-child(6){display:none}
  .pipe .rowLink{min-height:0}
 }
+
+/* 03A. Only the dot moves at launch. No minimum wait for a fast response. */
+.brand .hyro-word{display:block;color:light-dark(#0b3026,#fcf9ed);flex:none}
+.side .brand .hyro-word{width:92px;height:46px}
+.side .brand{min-height:44px}
+@media(max-width:860px){.side .brand .hyro-word{width:78px;height:40px}}
+.hyro-opening{display:grid;justify-items:center;align-content:center;gap:24px;min-height:50vh;color:var(--ink)}
+.hyro-opening .hyro-word{width:min(250px,70vw);height:auto}
+.hyro-rail{height:6px;border-radius:6px;background:var(--line);position:relative}
+.hyro-rail i{display:block;height:100%;border-radius:inherit;position:relative;background:#ff692b}
+.hyro-rail i::after{content:"";position:absolute;right:-7px;top:-4px;width:14px;height:14px;background:#ff692b;border-radius:50%;box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--ink)}
+.hyro-opening .hyro-rail{width:min(230px,62vw)}
+.hyro-opening .hyro-rail i{width:0}
+.hyro-progress{display:flex;gap:25px;align-items:center;margin:16px 9px;font-variant-numeric:tabular-nums}
+.hyro-progress .hyro-rail{flex:1}
+#hyroMoment:not(:empty){
+  position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  z-index:59;pointer-events:none;display:flex;align-items:center;gap:18px;
+  width:max-content;max-width:calc(100vw - 24px);padding:14px 22px;
+  border-radius:20px;border:1px solid #426357;background:#0b3026;color:#fcf9ed;
+  font:700 16px/1.4 Manrope,sans-serif;box-shadow:0 8px 24px #061a1326
+}
+#hyroMoment span{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#hyroMoment .hyro-word{flex:none;width:112px;height:auto}
+#hyroMoment[data-moment=interviewing] .hyro-check{visibility:visible}
+#hyroMoment[data-moment=offer] .hyro-word{color:#ff692b}
+@media(prefers-reduced-motion:no-preference){
+  .brand .hyro-dot,.hyro-opening .hyro-dot{animation:hyroLand .45s cubic-bezier(.2,.8,.25,1) both}
+  .hyro-opening .hyro-rail i{animation:hyroScan 1.15s ease-in-out infinite alternate}
+  #hyroMoment:not(:empty){animation:hyroNotice 3.9s both}
+  #hyroMoment[data-moment=review] .hyro-dot{animation:hyroReturn .55s cubic-bezier(.2,.8,.25,1) both}
+  #hyroMoment[data-moment=interviewing] .hyro-check{stroke-dasharray:44;animation:hyroCheck .38s .26s ease-out both}
+  #hyroMoment[data-moment=offer] .hyro-word{animation:hyroOffer .62s .18s ease-out both}
+}
+@keyframes hyroLand{from{transform:translateX(-28%);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes hyroScan{from{left:0}to{left:100%}}
+@keyframes hyroNotice{0%,100%{opacity:0}6%,93%{opacity:1}}
+@keyframes hyroReturn{from{transform:translate(62%,1%)}to{transform:translate(0,0)}}
+@keyframes hyroCheck{from{stroke-dashoffset:44}to{stroke-dashoffset:0}}
+@keyframes hyroOffer{from{color:#fcf9ed}to{color:#ff692b}}
+/* Leave close, tabs and status controls clear in the drawer. */
+.drawer.on ~ #hyroMoment:not(:empty){top:48%;transform:translate(-50%,-50%)}
+@media(min-width:1250px){
+ .drawer.on ~ #hyroMoment:not(:empty){left:calc((100vw - 690px)/2);max-width:calc(100vw - 730px)}
+}
+@media(prefers-reduced-motion:no-preference){
+ .hyro-opening .hyro-dot{animation:hyroLand .38s ease-out both,hyroLift .25s .5s ease-in forwards}
+ .hyro-opening .hyro-rail i{animation-delay:.72s}
+ .hyro-opening .hyro-rail i::after{animation:hyroReveal .15s .59s both}
+}
+@keyframes hyroLift{to{opacity:0;transform:translate(-28%,17%)}}
+@keyframes hyroReveal{from{opacity:0}to{opacity:1}}
