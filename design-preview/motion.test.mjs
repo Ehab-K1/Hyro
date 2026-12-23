@@ -9,11 +9,12 @@ try {
     const page = await browser.newPage({viewport:{width,height:900},colorScheme,reducedMotion});
     page.setDefaultTimeout(4000);
     page.on('pageerror', e=>errors.push(e.message));
-    const visit = query => page.goto('http://127.0.0.1:4181/'+query);
+    const visit = query => page.goto('http://127.0.0.1:4181/'+query+'&theme='+colorScheme);
     const shot = async name => {
       if (process.env.CAPTURE_DIR) await page.screenshot({path:process.env.CAPTURE_DIR+'/'+width+'-'+name+'.png'});
     };
     await visit('?state=loading');
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),colorScheme);
     await page.waitForSelector('.hyro-opening .hyro-rail');
     assert.equal(await page.locator('.hyro-opening .hyro-rail i').evaluate(e=>getComputedStyle(e).animationName),width===390?'none':'hyroScan');
     await page.waitForTimeout(640);
