@@ -109,15 +109,56 @@ function updateStages(jobs){
   const order=['review','interviewing','offer'];
   if(moments.length)showMoment(moments.sort((a,b)=>order.indexOf(b.stage)-order.indexOf(a.stage))[0]);
 }
-function loadingMark(){
-  const box=document.createElement('div');
-  box.className='hyro-opening';
-  box.setAttribute('role','status');
-  const logo=$('.side .hyro-word');
-  if(logo)box.append(logo.cloneNode(true));
-  box.insertAdjacentHTML('beforeend','<div class="hyro-rail" aria-hidden="true"><i></i></div>Opening your job queue…');
-  return box;
+// Keep the launch layer outside the live view so a fast snapshot cannot
+// interrupt the entrance. A slow response finishes the current scan first.
+function beginLaunch(){
+  const box=$('.hyro-opening'), target=$('.side .hyro-word');
+  if(!box||!target)return;
+  const mark=target.cloneNode(true);
+  box.replaceChildren(mark);
+  box.insertAdjacentHTML('beforeend','<div class="hyro-rail" aria-hidden="true"></div><span>Opening your job queue…</span>');
+  document.body.append(box);
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  let closing=false;
+  function remove(){
+    box.remove();
+    target.style.removeProperty('opacity');
+    document.removeEventListener('keydown',remove,true);
+    reduce.removeEventListener('change',remove);
+    clearTimeout(safety);
+  }
+  const safety=setTimeout(remove,10500);
+  document.addEventListener('keydown',remove,true);
+  reduce.addEventListener('change',remove);
+  async function settle(){
+    const dot=mark.querySelector('.hyro-dot');
+    for(const effect of dot.getAnimations()){
+      if(effect.animationName==='hyroScan'){
+        const {progress,currentIteration}=effect.effect.getComputedTiming();
+        // A pending scan can be skipped. A visible pass must land back on the y.
+        if(progress==null){effect.cancel();continue}
+        effect.effect.updateTiming({iterations:currentIteration+1});
+      }
+    }
+    await Promise.allSettled(dot.getAnimations().map(effect=>effect.finished));
+    if(!box.isConnected)return;
+    const from=mark.getBoundingClientRect(),to=target.getBoundingClientRect();
+    if(!from.width||!to.width||to.bottom<=0)return;
+    target.style.opacity='0';
+    box.classList.add('hyro-settling');
+    const dx=to.left-from.left,dy=to.top-from.top;
+    await mark.animate([{transform:'none'},
+      {transform:`translate(${dx}px,${dy}px) scale(${to.width/from.width})`}],
+      {duration:610,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'}).finished;
+  }
+  return failed=>{
+    if(failed||reduce.matches||!mark.animate||!mark.getAnimations||document.hidden){remove();return}
+    if(closing||!box.isConnected)return;
+    closing=true;
+    settle().catch(()=>{}).finally(remove);
+  };
 }
+let finishLaunch;
 function listen(){
   const doc=(p,f)=>db.doc(p).onSnapshot(s=>{f(s.exists?s.data():null);S.loaded[p]=1;check();schedule()},e=>{S.err=e?.message||String(e);schedule()});
   const col=(p,f)=>db.collection(p).onSnapshot(q=>{f(q.docs.map(d=>({...d.data(),id:d.data().id||d.id})));S.loaded[p]=1;check();schedule()},e=>{S.err=e?.message||String(e);schedule()});
@@ -832,9 +873,10 @@ async function backup(){location.href='/api/account/export'}
 
 /* ---------- render + events ---------- */
 function render(){renderNav();const v=$('#view');
-  if(!S.ready&&!S.noDb&&!S.err){
-    if(!v.querySelector('.hyro-opening svg'))v.replaceChildren(loadingMark());
-    return;
+  if(!S.ready&&!S.noDb&&!S.err)return;
+  if(finishLaunch){
+    finishLaunch(!S.ready||!S.profile);
+    finishLaunch=null;
   }
   if(!S.ready||!S.profile){v.innerHTML=S.noDb?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro can't reach your data here</p><p style="margin:0">Check your connection and reload. If it keeps happening, sign out and back in.</p></div>`:S.err?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Still connecting…</p><p style="margin:0">${esc(S.err)}</p></div>`:`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro is being set up</p><p style="margin:0">Your account is ready. Finish setup to start.</p></div>`;return}
   if(S.view==='home'){if(!v.querySelector('[data-view=home]')){v.innerHTML=homeShell();if(S.draft){compose();$('#qa').value=S.draft;S.draft=''}}homeDyn()}
@@ -989,7 +1031,7 @@ const t_claude=j=>fillWithHyro(j.id);
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
 
 /* ---------- boot ---------- */
-async function start(d){if(d?.view&&d.view!=='focus')S.view=d.view;
+async function start(d){finishLaunch=beginLaunch();if(d?.view&&d.view!=='focus')S.view=d.view;
   const h=location.hash.slice(1);if(VIEWS.some(v=>v[0]===h)||h==='focus')S.view=h;render();
   const lt=setTimeout(()=>{if(!S.ready){S.err='This is taking longer than usual. Your data is safe; it will appear as soon as the connection answers.';render()}},10000);
   db=window.hyroDb;listen();

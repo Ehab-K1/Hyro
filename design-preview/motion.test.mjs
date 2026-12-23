@@ -13,11 +13,34 @@ try {
     const shot = async name => {
       if (process.env.CAPTURE_DIR) await page.screenshot({path:process.env.CAPTURE_DIR+'/'+width+'-'+name+'.png'});
     };
+    await visit('?state=normal');
+    await page.waitForSelector('[data-view=home]');
+    if(width===1440)assert.equal(await page.locator('.hyro-opening').count(),1);
+    await page.waitForSelector('.hyro-opening',{state:'detached'});
+    assert.equal(await page.locator('.side .hyro-word').evaluate(e=>getComputedStyle(e).opacity),'1');
+    if(width===1440){
+      // A response during the sweep must not tear down the logo mid-pass.
+      await page.route('**/fixture.js',async route=>{
+        const response=await route.fetch();
+        await route.fulfill({response,body:await response.text()+`
+          const realFetch=window.fetch;
+          window.fetch=async (...args)=>{
+            if(args[0].startsWith('/api/state'))await new Promise(r=>setTimeout(r,1400));
+            return realFetch(...args);
+          };`});
+      });
+      await visit('?state=delayed');
+      await page.waitForSelector('[data-view=home]');
+      assert.equal(await page.locator('.hyro-opening').count(),1);
+      await page.waitForSelector('.hyro-opening',{state:'detached'});
+      assert(await page.evaluate(()=>performance.now()>=2700));
+      await page.unroute('**/fixture.js');
+    }
     await visit('?state=loading');
     assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),colorScheme);
     await page.waitForSelector('.hyro-opening .hyro-rail');
-    assert.equal(await page.locator('.hyro-opening .hyro-rail i').evaluate(e=>getComputedStyle(e).animationName),width===390?'none':'hyroScan');
-    await page.waitForTimeout(640);
+    assert.equal(await page.locator('.hyro-opening .hyro-dot').evaluate(e=>getComputedStyle(e).animationName.includes('hyroScan')),width!==390);
+    await page.waitForTimeout(1300);
     await shot('loading');
     await visit('?shot=progress');
     const count = n=>page.waitForSelector('.hyro-progress[aria-valuenow="'+n+'"]');

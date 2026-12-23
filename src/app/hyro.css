@@ -620,18 +620,23 @@ span.cover{cursor:default!important}
  .pipe .rowLink{min-height:0}
 }
 
-/* 03A. Only the dot moves at launch. No minimum wait for a fast response. */
+/* 03A. Only the dot moves at launch. The page renders underneath the launch layer. */
 .brand .hyro-word{display:block;color:light-dark(#0b3026,#fcf9ed);flex:none}
 .side .brand .hyro-word{width:92px;height:46px}
 .side .brand{min-height:44px}
 @media(max-width:860px){.side .brand .hyro-word{width:78px;height:40px}}
-.hyro-opening{display:grid;justify-items:center;align-content:center;gap:24px;min-height:50vh;color:var(--ink)}
+.hyro-opening{
+  position:fixed;inset:0;z-index:70;display:grid;justify-items:center;align-content:center;
+  gap:24px;background:var(--bg);color:var(--ink);pointer-events:auto;
+}
+.hyro-opening .hyro-word{position:relative;z-index:1;overflow:visible;transform-origin:0 0}
+.hyro-opening.hyro-settling{background:transparent;transition:background-color .22s .38s ease}
+.hyro-settling :is(.hyro-rail,span){opacity:0;transition:opacity .16s ease}
 .hyro-opening .hyro-word{width:min(250px,70vw);height:auto}
 .hyro-rail{height:6px;border-radius:6px;background:var(--line);position:relative}
 .hyro-rail i{display:block;height:100%;border-radius:inherit;position:relative;background:#ff692b}
 .hyro-rail i::after{content:"";position:absolute;right:-7px;top:-4px;width:14px;height:14px;background:#ff692b;border-radius:50%;box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--ink)}
-.hyro-opening .hyro-rail{width:min(230px,62vw)}
-.hyro-opening .hyro-rail i{width:0}
+.hyro-opening .hyro-rail{width:min(170px,47.6vw)}
 .hyro-progress{display:flex;gap:25px;align-items:center;margin:16px 9px;font-variant-numeric:tabular-nums}
 .hyro-progress .hyro-rail{flex:1}
 #hyroMoment:not(:empty){
@@ -646,15 +651,20 @@ span.cover{cursor:default!important}
 #hyroMoment[data-moment=interviewing] .hyro-check{visibility:visible}
 #hyroMoment[data-moment=offer] .hyro-word{color:#ff692b}
 @media(prefers-reduced-motion:no-preference){
-  .brand .hyro-dot,.hyro-opening .hyro-dot{animation:hyroLand .45s cubic-bezier(.2,.8,.25,1) both}
-  .hyro-opening .hyro-rail i{animation:hyroScan 1.15s ease-in-out infinite alternate}
+  .brand .hyro-dot{animation:hyroLand .45s cubic-bezier(.2,.8,.25,1) both}
+  .hyro-opening .hyro-dot{transform-origin:32.14% 88.86%;animation:hyroLand .6s cubic-bezier(.22,.8,.3,1) backwards,hyroScan 1.5s .78s ease-in-out infinite}
+  .hyro-opening:not(.hyro-settling) .hyro-rail{animation:hyroReveal .2s .78s backwards}
   #hyroMoment:not(:empty){animation:hyroNotice 3.9s both}
   #hyroMoment[data-moment=review] .hyro-dot{animation:hyroReturn .55s cubic-bezier(.2,.8,.25,1) both}
   #hyroMoment[data-moment=interviewing] .hyro-check{stroke-dasharray:44;animation:hyroCheck .38s .26s ease-out both}
   #hyroMoment[data-moment=offer] .hyro-word{animation:hyroOffer .62s .18s ease-out both}
 }
 @keyframes hyroLand{from{transform:translateX(-28%);opacity:0}to{transform:translateX(0);opacity:1}}
-@keyframes hyroScan{from{left:0}to{left:100%}}
+@keyframes hyroScan{
+  0%,100%{transform:translate(0,0)}
+  20%{transform:translate(-16%,calc(11% + 27px)) scale(.62)}
+  65%{transform:translate(52%,calc(11% + 27px)) scale(.62)}
+}
 @keyframes hyroNotice{0%,100%{opacity:0}6%,93%{opacity:1}}
 @keyframes hyroReturn{from{transform:translate(62%,1%)}to{transform:translate(0,0)}}
 @keyframes hyroCheck{from{stroke-dashoffset:44}to{stroke-dashoffset:0}}
@@ -664,10 +674,4 @@ span.cover{cursor:default!important}
 @media(min-width:1250px){
  .drawer.on ~ #hyroMoment:not(:empty){left:calc((100vw - 690px)/2);max-width:calc(100vw - 730px)}
 }
-@media(prefers-reduced-motion:no-preference){
- .hyro-opening .hyro-dot{animation:hyroLand .38s ease-out both,hyroLift .25s .5s ease-in forwards}
- .hyro-opening .hyro-rail i{animation-delay:.72s}
- .hyro-opening .hyro-rail i::after{animation:hyroReveal .15s .59s both}
-}
-@keyframes hyroLift{to{opacity:0;transform:translate(-28%,17%)}}
 @keyframes hyroReveal{from{opacity:0}to{opacity:1}}
