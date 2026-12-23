@@ -2,6 +2,7 @@ import 'server-only';
 import { cleanMutuals, cleanProfile } from '@/lib/people-clean';
 import { z } from 'zod';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { mergeInto } from '@/lib/story/store';
 
 const s = (n: number) => z.string().trim().max(n);
 const arr = <T extends z.ZodTypeAny = z.ZodString>(n: number, inner?: T) => z.array((inner ?? s(200)) as T).max(n).default([]);
@@ -42,7 +43,7 @@ export const ProfileInput = z.object({
 });
 export type ProfileInput = z.infer<typeof ProfileInput>;
 
-/** Replaces the user's fact bank and preferences with the reviewed input. Always scoped to userId. */
+/** Saves preferences and merges the reviewed profile into the person's story. Never deletes a stored fact. Always scoped to userId. */
 export async function writeProfile(userId: string, p: ProfileInput, source: string) {
   const a = supabaseAdmin();
   const must = async <T>(q: PromiseLike<{ error: { message: string } | null; data?: T | null }>) => { const r = await q; if (r.error) throw new Error(r.error.message); return r.data as T; };
@@ -61,22 +62,21 @@ export async function writeProfile(userId: string, p: ProfileInput, source: stri
     languages: R.languages, notes: R.notes || null,
   } as never).eq('user_id', userId));
 
-  for (const t of ['facts', 'experiences', 'education', 'skills', 'certifications', 'projects']) await must(a.from(t).delete().eq('user_id', userId));
-  const exp = p.experiences.length ? await must<{ id: string }[]>(a.from('experiences').insert(p.experiences.map((x, i) => ({
-    user_id: userId, kind: x.kind, title: x.title, organization: x.organization, location: x.location || null, display_dates: x.dates || null,
-    description: x.description || null, sort_order: i, verified: true, source,
-  })) as never).select('id')) : [];
-  const facts: Record<string, unknown>[] = [];
-  p.experiences.forEach((x, i) => x.facts.forEach((t, k) => facts.push({ user_id: userId, experience_id: exp[i]?.id ?? null, kind: 'fact', text: t, sort_order: k, verified: true, source })));
-  p.metrics.forEach((m, k) => facts.push({ user_id: userId, experience_id: m.experience != null ? exp[m.experience]?.id ?? null : null, kind: 'metric', text: m.context || m.label, metric_value: m.value, metric_label: m.label, sort_order: k, verified: true, source }));
-  p.facts.forEach((t, k) => facts.push({ user_id: userId, kind: 'fact', text: t, sort_order: 100 + k, verified: true, source }));
-  p.notOnRecord.forEach((t, k) => facts.push({ user_id: userId, kind: 'not_on_record', text: t, sort_order: 200 + k, verified: true, source }));
-  if (facts.length) await must(a.from('facts').insert(facts as never));
-  if (p.education.length) await must(a.from('education').insert(p.education.map((e, i) => ({ user_id: userId, credential: e.credential, institution: e.institution, location: e.location || null, status: e.status, expected_date: e.expected || null, detail: e.detail || null, sort_order: i, verified: true })) as never));
-  const skills = [...new Map(p.skills.flatMap((g) => g.items.filter(Boolean).map((n) => [`${g.category}|${n.toLowerCase()}`, { user_id: userId, category: g.category || 'General', name: n, verified: true }]))).values()];
-  if (skills.length) await must(a.from('skills').insert(skills as never));
-  if (p.certifications.length) await must(a.from('certifications').insert(p.certifications.map((c) => ({ user_id: userId, name: c.name, issuer: c.issuer || null, issued_on: c.dates || null, regulated: c.regulated, verified: false })) as never));
-  if (p.projects.length) await must(a.from('projects').insert(p.projects.map((x, i) => ({ user_id: userId, title: x.title, organization: x.organization || null, dates: x.dates || null, description: [x.description, ...x.bullets].filter(Boolean).join(' ') || null, sort_order: i, verified: true })) as never));
+  // Setup run again, or a backup restored. Nothing is deleted: new things are added, and whatever the person
+  // told Hyro, corrected or removed since then always wins over the file.
+  const xid = p.experiences.map((_, i) => `in:${i}`);
+  return mergeInto(userId, {
+    experiences: p.experiences.map((x, i) => { const [start = null, end = null] = (x.dates || '').split(/\s*(?:–|-|to)\s*/); return { id: xid[i], kind: x.kind, title: x.title, organization: x.organization, start, end, dates: x.dates || null, description: x.description || null, location: x.location || null, onResume: true }; }),
+    facts: [
+      ...p.experiences.flatMap((x, i) => x.facts.map((t) => ({ experienceId: xid[i], kind: 'fact' as const, text: t, basis: 'resume' as const, source }))),
+      ...p.metrics.map((m) => ({ experienceId: m.experience != null ? xid[m.experience] ?? null : null, kind: 'metric' as const, text: m.context || m.label, basis: 'resume' as const, source, metricValue: m.value, metricLabel: m.label })),
+      ...p.facts.map((t) => ({ experienceId: null, kind: 'fact' as const, text: t, basis: 'resume' as const, source })),
+      ...p.notOnRecord.map((t) => ({ experienceId: null, kind: 'not_on_record' as const, text: t, basis: 'you' as const, source })),
+    ],
+  }, {
+    education: p.education, projects: p.projects.map((x, i) => ({ title: x.title, organization: x.organization, dates: x.dates, description: [x.description, ...x.bullets].filter(Boolean).join(' • '), sort: i })),
+    skills: p.skills.flatMap((g) => g.items.filter(Boolean).map((n) => ({ category: g.category, name: n }))), certifications: p.certifications,
+  }, source);
 }
 
 // ───────────── Jobs / contacts / activity from a V1 export (the user's own backup) ─────────────

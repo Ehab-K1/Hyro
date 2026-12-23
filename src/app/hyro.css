@@ -83,6 +83,9 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
 .days i{height:22px;border-radius:3px;background:var(--panel2)}.days i.past{background:var(--faint);opacity:.45}.days i.today{background:var(--acc)}.days i.has{background:var(--ink)}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .kpi b{display:block;font:600 26px/1.1 Manrope,sans-serif}.kpi span{font-size:13px;color:var(--mute)}
+.factset{margin-top:22px}.factset h3{margin:0 0 4px}
+.fact{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}.fact p{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.fact .btn.sm{flex:none;min-height:44px}
+.fact.on{display:block;padding:14px 0}.fact.on p{margin:0 0 8px}.note .cta .btn{white-space:normal;text-align:left;height:auto}
 .strip{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
 .strip:first-of-type{border-top:0}
 .strip .ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--panel)}

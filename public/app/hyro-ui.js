@@ -661,10 +661,30 @@ function openSettings(){const st=S.settings||{},A=st.automations||[];const SC={p
   <button class="btn" data-act="saveset">Save settings</button>
   <details class="more"><summary>What’s running <small>${A.filter(a=>a.status==='running'||a.status==='completed').length} of ${A.length}</small></summary>${A.length?A.map(a=>{const [l,c]=SC[a.status]||[a.status,''];return `<div class="strip"><div class="t"><b>${esc(a.name)}</b><span>${esc(a.note||'')}${a.last?' · last run '+esc(ago(a.last)):''}</span></div><span class="tag ${c}">${esc(l)}</span></div>`}).join(''):'<p class="muted small">No automations recorded yet.</p>'}
   ${S.runs.length?`<details style="margin-top:12px"><summary class="small muted" style="cursor:pointer">Execution log (${S.runs.length})</summary><ul class="feed">${S.runs.slice(0,30).map(r=>`<li><time>${esc(ago(r.at))}</time><span><b>${esc(r.kind||'run')}</b> · ${esc(r.status||'')} · ${esc(r.summary||'')}</span></li>`).join('')}</ul></details>`:''}</details>
-  <div class="sec"><h2 style="font-size:17px">Your data</h2><div class="cta" style="margin-top:0"><button class="btn" data-act="backup">${ico('down')} Download everything</button><button class="btn" data-act="export">${ico('down')} Export applications (CSV)</button><button class="btn" data-act="onboard">Edit profile and preferences</button><label class="btn" role="button" tabindex="0">Import a Hyro backup<input type="file" id="impfile" accept="application/json,.json" hidden></label><span id="inst"></span></div></div>
+  <div class="sec"><h2 style="font-size:17px">Your data</h2><div class="cta" style="margin-top:0"><button class="btn" data-act="backup">${ico('down')} Download everything</button><button class="btn" data-act="export">${ico('down')} Export applications (CSV)</button><button class="btn" data-act="facts">Your facts</button><button class="btn" data-act="onboard">Edit profile and preferences</button><label class="btn" role="button" tabindex="0">Import a Hyro backup<input type="file" id="impfile" accept="application/json,.json" hidden></label><span id="inst"></span></div></div>
   <div class="sec"><h2 style="font-size:17px">Account and security</h2><p class="muted small" style="margin-top:0">${esc(S.meta.user?.email||'')} · ${S.meta.user?.mfa?'Authenticator on':'<b>Authenticator not set up</b>'}</p><div class="cta" style="margin-top:0"><a class="btn" href="/settings/security">Security, devices and account</a><a class="btn" href="/settings/connect">Connected portals</a><a class="btn ghost" href="/legal/privacy" target="_blank">Privacy</a><form method="post" action="/auth/signout" style="display:inline"><button class="btn ghost">Sign out</button></form></div></div>
   <div class="cta"><button class="btn ghost" data-act="mclose">Close</button></div>`);
   if(installPrompt){const e=$('#inst');if(e)e.innerHTML='<button class="btn" data-act="install">Install the app</button>'}}
+
+/* ---------- Your facts: fix, hide or remove one at a time ---------- */
+let FD=null,FX={};
+async function openFacts(){FX={};openModal('<h2>Your facts</h2><p class="muted">Loading…</p>');
+  try{FD=await api('facts');drawFacts()}catch(e){openModal(`<h2>Your facts</h2><p>${esc(e.message||e)}</p><div class="cta"><button class="btn" data-act="facts">Try again</button><button class="btn ghost" data-act="mclose">Close</button></div>`)}}
+async function factChange(id,patch,said){const b=document.activeElement;if(b?.dataset?.act)b.disabled=true;
+  try{await api('facts/'+id,patch||undefined,patch?'PATCH':'DELETE');FD=await api('facts');FX={};drawFacts();toast(said)}catch(e){if(b)b.disabled=false;toast(e.message||String(e))}}
+function drawFacts(){const box=$('#mbox'),at=box.scrollTop,L=FD.facts,say=f=>f.kind==='metric'?`${f.metricValue||''} ${f.metricLabel||f.text}`.trim():f.text;
+  const row=f=>FX.id===f.id?`<div class="fact on">${FX.ask?`<p><b>Remove this for good?</b><br>${esc(say(f))}</p><p class="hint">Running setup again or restoring a backup won’t bring it back.</p><div class="cta"><button class="btn pri" data-act="factremove:${f.id}">Remove</button><button class="btn ghost" data-act="factedit:${f.id}">Keep it</button></div>`
+    :`${f.kind==='metric'?`<div class="two"><div class="field"><label for="fval">Number</label><input class="inp" id="fval" maxlength="40" value="${esc(f.metricValue||'')}"></div><div class="field"><label for="flabel">What it measures</label><input class="inp" id="flabel" maxlength="160" value="${esc(f.metricLabel||'')}"></div></div>`:`<label for="ftext" class="visuallyHidden">What really happened</label><textarea class="inp" id="ftext" rows="3" maxlength="1000">${esc(f.text)}</textarea>`}
+      <div class="cta"><button class="btn pri" data-act="factsave:${f.id}">Save</button><button class="btn" data-act="${f.use==='private'?'factuse':'factprivate'}:${f.id}">${f.use==='private'?'Use it again':'Keep it private'}</button><button class="btn" data-act="factask:${f.id}">Remove</button><button class="btn ghost" data-act="factstop">Cancel</button></div>`}</div>`
+    :`<div class="fact"><p>${esc(say(f))}${f.use==='private'?' <span class="tag">Private</span>':''}</p><button class="btn sm ghost" data-act="factedit:${f.id}" aria-label="Edit: ${esc(say(f))}">Edit</button></div>`;
+  const clash=L.filter(f=>f.status==='needs_answer').map(f=>[L.find(x=>x.id===f.conflictsWith),f]).filter(p=>p[0]),busy=new Set(clash.flat().map(f=>f.id)),rest=L.filter(f=>!busy.has(f.id));
+  const known=new Set(FD.experiences.map(e=>e.id)),group=(t,a)=>a.length?`<section class="factset"><h3>${esc(t)}</h3>${a.map(row).join('')}</section>`:'';
+  box.innerHTML=`<h2>Your facts</h2><p class="muted" style="margin-top:0">This is what Hyro writes from. Fix or remove anything that isn’t right.</p>
+  ${clash.map(p=>`<div class="note"><b>Which is right?</b><div class="cta">${p.map(f=>`<button class="btn" data-act="factright:${f.id}">${esc(say(f))}</button>`).join('')}</div></div>`).join('')}
+  ${FD.experiences.map(e=>group([e.title,e.organization].filter(Boolean).join(', '),rest.filter(f=>f.experienceId===e.id&&f.kind!=='not_on_record'))).join('')}
+  ${group('Everything else',rest.filter(f=>!known.has(f.experienceId)&&f.kind!=='not_on_record'))}${group('Hyro never claims these',rest.filter(f=>f.kind==='not_on_record'))}
+  ${L.length?'':'<p>Nothing yet. Add your resume in setup and it shows up here.</p>'}
+  <div class="cta"><button class="btn ghost" data-act="mclose">Close</button></div>`;box.scrollTop=at}
 
 function openFeedback(jobId){openModal(`<h2>Make Hyro better</h2><p class="muted" style="margin-top:0">What’s annoying, missing or great? You’ll see what changed under Insights.</p>
   <div class="chips" id="fbarea">${['Something broke','Too much work for me','Documents','Outreach','Job matches','Idea','Love this'].map((a,i)=>`<button class="chip" aria-pressed="${i===0?'false':'false'}" data-fba="${esc(a)}">${a}</button>`).join('')}</div>
@@ -792,6 +812,15 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
    case 'addjob':compose();break;
    case 'focus':fi=0;closeJob();go('focus');break;case 'fnext':fi++;render();break;
    case 'onboard':case 'obsave':openOnboarding();break;
+   case 'facts':openFacts();break;
+   case 'factedit':FX={id:x};drawFacts();($('#ftext')||$('#fval'))?.focus();break;
+   case 'factstop':FX={};drawFacts();break;
+   case 'factask':FX={id:x,ask:true};drawFacts();break;
+   case 'factsave':{const n=$('#fval');const p=n?{metricValue:n.value.trim(),metricLabel:$('#flabel').value.trim()}:{text:$('#ftext').value.trim()};if(Object.values(p).some(v=>!v)){toast('Say it in a few words');break}factChange(x,p,'Saved. Hyro uses this from now on.');break}
+   case 'factprivate':factChange(x,{use:'private'},'Private. Hyro won’t use it in applications.');break;
+   case 'factuse':factChange(x,{use:'applications'},'Hyro can use it again.');break;
+   case 'factright':factChange(x,{thisIsRight:true},'Got it. The other one is gone.');break;
+   case 'factremove':factChange(x,null,'Removed. Setup won’t bring it back.');break;
    case 'verify':{const v=jobs().find(j=>j.stage==='verify');if(v)openJob(v.id);break}
    case 'gonet':go('network');break;case 'goradar':go('radar');break;
    case 'reviewdocs':openJob(x,'docs');break;

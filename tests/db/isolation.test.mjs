@@ -1,7 +1,14 @@
 import pg from 'pg'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const here=path.dirname(fileURLToPath(import.meta.url));
-const admin=new pg.Client({host:'localhost',port:54329,user:'postgres',password:'pw',database:'postgres'}); await admin.connect(); await admin.query('drop database if exists t'); await admin.query('create database t'); await admin.end();
-const c=new pg.Client({host:'localhost',port:54329,user:'postgres',password:'pw',database:'t'}); await c.connect();
+// PGLITE=1 runs the same checks in an in-process Postgres instead of a local server.
+let c;
+if (process.env.PGLITE) {
+  const { PGlite } = await import('@electric-sql/pglite'); const { pgcrypto } = await import('@electric-sql/pglite/contrib/pgcrypto'); const db = new PGlite({ extensions: { pgcrypto } });
+  c = { end: () => db.close(), query: async (q, a) => { if (a || /^\s*(select|insert|update|delete|with)\b/i.test(q)) { const r = await db.query(q, a); return { rows: r.rows, rowCount: r.affectedRows || r.rows.length }; } await db.exec(q); return { rows: [], rowCount: 0 }; } };
+} else {
+  const admin=new pg.Client({host:'localhost',port:54329,user:'postgres',password:'pw',database:'postgres'}); await admin.connect(); await admin.query('drop database if exists t'); await admin.query('create database t'); await admin.end();
+  c=new pg.Client({host:'localhost',port:54329,user:'postgres',password:'pw',database:'t'}); await c.connect();
+}
 let pass=0, fail=0; const ok=(n,b,extra='')=>{ if(b){pass++;console.log('PASS',n)}else{fail++;console.log('FAIL',n,extra)} };
 try{
   await c.query(fs.readFileSync(path.join(here,'supabase-stubs.sql'),'utf8'));
