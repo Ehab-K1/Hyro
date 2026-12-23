@@ -46,7 +46,7 @@ const FAMILY={sdr:'Sales development',ae:'Account executive',cs:'Onboarding and 
 const CSTAT=['To send','Next batch','Request sent','Connected','Messaged','Replied','Referral asked','Referred','Not now','No reply'];
 
 /* ---------- state ---------- */
-const S={profile:null,settings:null,jobs:new Map(),contacts:new Map(),activity:[],feedback:[],runs:[],reviews:[],approvals:[],meta:{},ready:false,err:'',view:'home',sel:null,tab:'overview',pipe:matchMedia('(max-width: 700px)').matches?'list':'board',q:'',run:{},runAt:{},lastStage:{},img:{},usage:{}};
+const S={profile:null,settings:null,jobs:new Map(),contacts:new Map(),activity:[],feedback:[],runs:[],reviews:[],approvals:[],meta:{},ready:false,err:'',view:'home',sel:null,tab:'overview',pipe:matchMedia('(max-width: 700px)').matches?'list':'board',q:'',run:{},runAt:{},img:{},usage:{}};
 let db=null,installPrompt=null;
 const api=(p,b,m)=>window.hyroApi(p,b,m);
 const prefs=()=>S.profile?.prefs||{};
@@ -79,21 +79,120 @@ async function flushUsage(){if(!Object.keys(S.usage).length)return;const add=S.u
 
 let rt;const schedule=()=>{clearTimeout(rt);rt=setTimeout(render,40)};
 const arrivals=new Set();
+
+// Keep confirmed stages independent of optimistic edits and metadata polling.
+// A first snapshot (including a restored search) never earns a celebration.
+const confirmedStages=new Map();
+const milestoneCopy={review:'Ready for your review',interviewing:'Interview secured',offer:'Offer received'};
+// Keep background updates available to screen readers without covering the page.
+function showMoment(job){
+  const node=$('#hyroMoment');
+  if(node)node.textContent=milestoneCopy[job.stage]+' · '+job.company;
+}
+function updateStages(jobs){
+  const moments=[];
+  for(const job of jobs){
+    const old=confirmedStages.get(job.id);
+    confirmedStages.set(job.id,job.stage);
+    if(!old||old===job.stage||!Object.hasOwn(milestoneCopy,job.stage))continue;
+    if(job.stage==='interviewing'&&['final','offer','accepted'].includes(old))continue;
+    if(job.stage==='offer'&&old==='accepted')continue;
+    moments.push(job);
+  }
+  // A batch of updates should produce one notice, prioritizing the furthest step.
+  const order=['review','interviewing','offer'];
+  if(moments.length)showMoment(moments.sort((a,b)=>order.indexOf(b.stage)-order.indexOf(a.stage))[0]);
+}
+// Keep the launch layer outside the live view so a fast snapshot cannot
+// interrupt the entrance. Slow loads reveal the page from the far end of the rail.
+function beginLaunch(){
+  const box=$('.hyro-opening'), target=$('.side .hyro-word');
+  if(!box||!target)return;
+  const mark=target.cloneNode(true);
+  box.replaceChildren(mark);
+  box.insertAdjacentHTML('beforeend','<div class="hyro-rail" aria-hidden="true"></div><span>Opening your job queue…</span>');
+  document.body.append(box);
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  let closing=false;
+  function remove(){
+    box.remove();
+    target.style.removeProperty('opacity');
+    document.removeEventListener('keydown',remove,true);
+    reduce.removeEventListener('change',remove);
+    clearTimeout(safety);
+  }
+  const safety=setTimeout(remove,10500);
+  document.addEventListener('keydown',remove,true);
+  reduce.addEventListener('change',remove);
+  async function settle(){
+    const dot=mark.querySelector('.hyro-dot');
+    const effects=dot.getAnimations();
+    const scan=effects.find(effect=>effect.animationName==='hyroScan');
+    const sweeping=scan&&scan.effect.getComputedTiming().progress!=null;
+    if(!sweeping)scan?.cancel();
+    await Promise.allSettled(effects.filter(effect=>sweeping||effect!==scan).map(effect=>effect.finished));
+    if(!box.isConnected)return;
+    if(sweeping){
+      // Continue from the actual dot centre, even after a resize. The same
+      // circle covers the furthest corner before revealing the rendered view.
+      const rect=dot.querySelector('circle').getBoundingClientRect();
+      const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+      const radius=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));
+      const disc=document.createElement('div');
+      disc.className='hyro-wipe';
+      box.append(disc);
+      await disc.animate([
+        {clipPath:`circle(${rect.width/2}px at ${x}px ${y}px)`},
+        {clipPath:`circle(${radius+2}px at ${x}px ${y}px)`}
+      ],{duration:530,easing:'cubic-bezier(.5,0,.23,1)',fill:'forwards'}).finished;
+      if(!box.isConnected)return;
+      box.classList.add('hyro-uncover');
+      await disc.animate([{opacity:1},{opacity:0}],
+        {duration:350,easing:'ease-out',fill:'forwards'}).finished;
+      return;
+    }
+    const from=mark.getBoundingClientRect(),to=target.getBoundingClientRect();
+    if(!from.width||!to.width||to.bottom<=0)return;
+    target.style.opacity='0';
+    box.classList.add('hyro-settling');
+    const dx=to.left-from.left,dy=to.top-from.top;
+    await mark.animate([{transform:'none'},
+      {transform:`translate(${dx}px,${dy}px) scale(${to.width/from.width})`}],
+      {duration:610,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'}).finished;
+  }
+  return failed=>{
+    if(failed||reduce.matches||!mark.animate||!mark.getAnimations||document.hidden){remove();return}
+    if(closing||!box.isConnected)return;
+    closing=true;
+    settle().catch(()=>{}).finally(remove);
+  };
+}
+let finishLaunch;
 function listen(){
   const doc=(p,f)=>db.doc(p).onSnapshot(s=>{f(s.exists?s.data():null);S.loaded[p]=1;check();schedule()},e=>{S.err=e?.message||String(e);schedule()});
   const col=(p,f)=>db.collection(p).onSnapshot(q=>{f(q.docs.map(d=>({...d.data(),id:d.data().id||d.id})));S.loaded[p]=1;check();schedule()},e=>{S.err=e?.message||String(e);schedule()});
   S.loaded={};
   doc('profile/main',d=>S.profile=d);doc('settings/main',d=>S.settings=d);
-  col('jobs',a=>{if(S.ready)for(const j of a)if(!S.jobs.has(j.id)&&RADAR.includes(j.stage))arrivals.add(j.id);S.jobs=new Map(a.map(x=>[x.id,x]))});col('contacts',a=>{S.contacts=new Map(a.map(x=>[x.id,x]))});
+  doc('meta/main',d=>{S.meta=d||{}});
+  col('jobs',a=>{
+    updateStages(a);
+    if(S.ready)for(const j of a)if(!S.jobs.has(j.id)&&RADAR.includes(j.stage))arrivals.add(j.id);
+    S.jobs=new Map(a.map(x=>[x.id,x]));
+    // runtime emits metadata before jobs. Read the current job before drawing its progress.
+    const active=S.meta.active||{};
+    for(const id of Object.keys(S.run)){
+      const job=S.jobs.get(id);
+      if(!active[id]&&!job?.progress?.running&&
+          (job?.progress?.error||job?.progress?.done?.includes('queue')||Date.now()-(S.runAt[id]||0)>6000))delete S.run[id];
+    }
+    for(const id of Object.keys(active))S.run[id]=S.jobs.get(id)?.progress?.running||'queued';
+    for(const id of confirmedStages.keys())if(!S.jobs.has(id))confirmedStages.delete(id);
+  });col('contacts',a=>{S.contacts=new Map(a.map(x=>[x.id,x]))});
   col('activity',a=>{S.activity=a.sort((x,y)=>String(y.at).localeCompare(String(x.at))).slice(0,80)});
   col('feedback',a=>{S.feedback=a.sort((x,y)=>String(y.at).localeCompare(String(x.at)))});
   col('runs',a=>{S.runs=a.sort((x,y)=>String(y.at).localeCompare(String(x.at)))});
   col('reviews',a=>{S.reviews=a.sort((x,y)=>String(y.at).localeCompare(String(x.at)))});
   col('approvals',a=>{S.approvals=a});
-  doc('meta/main',d=>{const prev=S.meta;S.meta=d||{};const act=S.meta.active||{};
-    for(const id of Object.keys(S.run))if(!act[id]&&!(S.jobs.get(id)?.progress?.running)&&Date.now()-(S.runAt[id]||0)>6000)delete S.run[id];
-    for(const [id] of Object.entries(act))S.run[id]=S.jobs.get(id)?.progress?.running||'queued';
-    for(const j of S.jobs.values()){const was=S.lastStage[j.id];if(was&&was!==j.stage&&j.stage==='review')toast(`${j.company} is ready for your review`);S.lastStage[j.id]=j.stage}});
 }
 function check(){if(['profile/main','settings/main','jobs','contacts','activity'].every(k=>S.loaded[k]))S.ready=true}
 
@@ -527,13 +626,54 @@ function closeJob(){
   syncLayers();restoreTrigger(drawerTrigger);
   $('#drawer').setAttribute('aria-hidden','true');
 }
+const journeyStages=['review','ready','submitted','screening','interviewing','final','offer'];
 function progressLine(stage){
-  const active=stage==='review'?2:stage==='ready'?3:stage==='submitted'?4:-1;
-  if(active<0)return '';
-  return '<ol class="journey">'+['Matched','Prepared','Review','Submit'].map((label,i)=>
-    `<li ${i===active?'aria-current="step"':''}><i>${i<active?ico('check'):i+1}</i>${label}</li>`).join('')+'</ol>';
+  if(!journeyStages.includes(stage))return '';
+  const index={review:0,ready:0,submitted:1,screening:1,interviewing:2,final:2,offer:3}[stage];
+  const prompt={
+    review:'Check your drafts before you approve them.',
+    ready:'Your drafts are approved. Submit when you’re ready.',
+    submitted:'Application sent. Watch for a reply.',
+    screening:'Get ready for the recruiter call.',
+    interviewing:'Interview secured. Get ready for the conversation.',
+    final:'Final round. Revisit your strongest examples.'
+  };
+  const labels=['Review','Submitted','Interview','Offer'];
+  const details=stage==='offer'
+    ? '<details class="offer-review"><summary>Review your offer</summary><ul><li>Compare base pay, bonus and equity.</li><li>Check benefits, time off and start date.</li><li>Confirm the deadline to reply in writing.</li></ul></details>'
+    : `<p>${prompt[stage]}</p>`;
+  return `<section class="hyro-path" data-step="${index}" data-state="${stage}" aria-label="Application progress">
+    <ol>${labels.map((label,n)=>`<li ${n===index?'aria-current="step"':''}><i>${n===index&&stage==='interviewing'?'<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-9"/></svg>':''}</i>${label}</li>`).join('')}</ol>
+    ${details}
+  </section>`;
+}
+function advancePath(drawer,from,preparing){
+  const path=drawer.querySelector('.hyro-path');
+  if(!path||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const index=Number(path.dataset.step);
+  if(!preparing&&(!Number.isInteger(from)||index<=from))return;
+  const active=path.querySelector('[aria-current] i');
+  const rail=path.querySelector('ol');
+  const to=active.getBoundingClientRect();
+  const distance=preparing?preparing.right-to.left-to.width/2:(from-index)*rail.clientWidth/4;
+  const rise=preparing?preparing.top+preparing.height/2-to.top-to.height/2:0;
+  path.style.setProperty('--start',preparing?'0%':(from*25)+'%');
+  active.animate?.([{transform:`translate(${distance}px,${rise}px) scale(.55)`},{transform:'none'}],
+    {duration:460,easing:'cubic-bezier(.2,.7,.2,1)'});
+  path.classList.add('advancing');
+  Promise.allSettled(path.getAnimations({subtree:true}).map(a=>a.finished))
+    .then(()=>path.classList.remove('advancing'));
 }
 const STEPS=[['extract','Extract and verify the posting'],['evaluate','Evaluate your fit'],['keywords','Pull the keywords that matter'],['research','Research the company and find referral contacts'],['resume','Tailor your resume'],['letter','Write your cover letter'],['answers','Prepare screening answers'],['outreach','Write personalized outreach'],['queue','Queue it for your approval'],['track','Track it automatically']];
+function preparationMeter(j){
+  const done=j.progress?.done||[];
+  const count=STEPS.filter(([key])=>done.includes(key)).length;
+  const pct=count/STEPS.length*100;
+  return `<div class="hyro-progress" role="progressbar" aria-label="Application steps completed" aria-valuenow="${count}" aria-valuemin="0" aria-valuemax="${STEPS.length}">
+    <div class="hyro-rail"><i style="width:${pct}%"></i></div>
+    <small>${count} of ${STEPS.length}</small>
+  </div>`;
+}
 function stepsHtml(j){const p=j.progress||{},done=p.done||[],cur=S.run[j.id]&&S.run[j.id]!=='queued'?S.run[j.id]:(p.running&&p.running!=='queued'?p.running:'');return `<ol class="steps">${STEPS.map(([k,l])=>{const c=done.includes(k)?'done':cur===k?'run':(p.error&&p.failed===k)?'err':'';return `<li class="${c}"><i>${c==='done'?'✓':''}</i>${l}</li>`}).join('')}</ol>${p.error?`<div class="note" style="border-color:var(--bad)">${esc(p.error)}</div>`:''}`}
 function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.slice(2));return}
   const j=S.jobs.get(S.sel);const d=$('#drawer');d.setAttribute('aria-label','Job details');if(!j){d.innerHTML='';return}
@@ -542,18 +682,22 @@ function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.sl
   const tabs=[['overview','Overview'],['docs','Documents'],['answers','Answers'],['people','People'],...(j.prep?[['prep','Prep']]:[]),['timeline','Timeline']];
   const previous=d.querySelector('.dbody');
   const same=d.dataset.job===j.id&&d.dataset.tab===S.tab;
+  const priorStep=same?Number(previous?.querySelector('.hyro-path')?.dataset.step):NaN;
+  const oldMeter=same?d.querySelector('.hyro-progress i'):null;
+  const before=oldMeter?.style.width;
+  const oldRect=oldMeter?.getBoundingClientRect();
   const offset=same?previous?.scrollTop:0;
   const focused=d.contains(document.activeElement)?document.activeElement.dataset.act:null;
   const completed=same?d.querySelectorAll('.steps .done').length:0;
   const folds=same?openFolds(d):new Set();
   d.dataset.job=j.id;d.dataset.tab=S.tab;
   let body='';
-  if(busy||(j.progress&&!(j.progress.done||[]).includes('queue')&&j.progress.error)){body=`<h3 style="font-size:17px">${busy?'Hyro is working on this':'Paused partway'}</h3><p class="muted small">${busy?'Hyro works on the server. Each step saves as it finishes, so you can close this, even your phone, and come back.':'Progress is saved. Pick up where it stopped.'}</p>${stepsHtml(j)}${!busy?`<div class="cta"><button class="btn pri" data-act="resume:${esc(j.id)}">Continue</button></div>`:''}<hr style="border:0;border-top:1px solid var(--line);margin:22px 0">`}
+  if(busy||(j.progress&&!(j.progress.done||[]).includes('queue')&&j.progress.error)){body=`<h3 style="font-size:17px">${busy?'Hyro is working on this':'Paused partway'}</h3><p class="muted small">${busy?'Hyro works on the server. Each step saves as it finishes, so you can close this, even your phone, and come back.':'Progress is saved. Pick up where it stopped.'}</p>${preparationMeter(j)}${stepsHtml(j)}${!busy?`<div class="cta"><button class="btn pri" data-act="resume:${esc(j.id)}">Continue</button></div>`:''}<hr style="border:0;border-top:1px solid var(--line);margin:22px 0">`}
   if(S.tab==='overview'){const sc=j.score?.parts,why=j.score?.why||{},R=j.requirements||[],gaps=R.filter(r=>r.status==='gap'),near=R.filter(r=>r.status==='transferable').length,ok=R.length-gaps.length-near;
     const req=r=>`<div class="req"><i class="${esc(r.status==='proven'?'met':r.status)}"></i><div>${esc(r.text)}${r.kind==='must'?' <span class="tag">Must have</span>':''}<small>${esc(r.evidence||'')}</small></div></div>`;
     const facts=[['Pay',G.pay(j.pay?.text)],['Where',G.place(j.location)],['Next',j.nextStep?G.first(j.nextStep)+(j.nextDate>=today()?', '+fmtDate(j.nextDate):''):'']].filter(r=>r[1]);
     const all=[['Pay',j.pay?.text],['Location',j.location],['Work mode',j.workMode],['Type',j.employmentType],['Posted',j.postedAt?fmtDate(j.postedAt):''],['Closes',j.closingDate],['Req ID',j.reqId],['Source',j.source],['Next step',j.nextStep]].filter(r=>r[1]);
-    body+=`${progressLine(j.stage)}
+    body+=`${busy?'':progressLine(j.stage)}
     ${s!=null?`<div class="fitPanel"><strong style="--fit:${Math.max(0,Math.min(100,s))}%"><span>${esc(s)}</span></strong><div><b>${s>=80?'Strong match':s>=60?'Worth a look':'Stretch role'}</b>${R.length?`<br>You meet ${ok} of ${R.length} requirements${near?`, and ${near} more ${near===1?'is':'are'} close`:''}`:''}</div></div>`:''}
     ${facts.length?`<dl class="glance">${facts.map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`:''}
     ${j.eligibility?.knockouts?.length?`<div class="sec"><h3>${j.eligibility.status==='blocked'?'This could rule you out':'Check you’re eligible'}</h3>${j.eligibility.knockouts.map(k=>`<div class="req"><i class="${k.severity==='blocker'?'gap':'transferable'}"></i><div>${esc(k.text)}</div></div>`).join('')}</div>`:''}
@@ -586,13 +730,20 @@ function renderDrawer(){if(String(S.sel).startsWith('p:')){renderPerson(S.sel.sl
     ?`<button class="btn pri" data-act="approve:${esc(j.id)}">Approve package</button><span class="small muted">This won’t submit it.</span>`
     :`<button class="btn pri" data-act="tab:docs">Review documents ${ico('arrow')}</button><button class="btn ghost" data-act="approve:${esc(j.id)}">Approve package</button>`;
   else if(st==='ready')foot=`${safe(j.applyUrl||j.url)?`<a class="btn" href="${esc(safe(j.applyUrl||j.url))}" target="_blank" rel="noopener">${ico('ext')} Open posting</a>`:''}<button class="btn" data-act="fill:${esc(j.id)}">${ico('form')} Fill with Hyro</button><button class="btn pri" data-act="submitted:${esc(j.id)}">${ico('check')} I submitted it</button>`;
+  else if(['interviewing','final'].includes(st)&&S.tab!=='prep')foot=`<button class="btn pri" data-act="prepack:${esc(j.id)}" ${busy?'disabled':''}>${j.prep?'Open prep':'Build prep pack'} ${ico('arrow')}</button>`;
   else if(st==='verify')foot=`<button class="btn pri" data-act="submitted:${esc(j.id)}">Confirm it went through</button>`;
   foot+=`<span style="flex:1"></span><select class="inp" style="width:auto;min-height:44px;padding:6px 10px" data-stage="${esc(j.id)}" aria-label="Status">${STAGES.map(([k,l])=>`<option value="${k}" ${k===st?'selected':''}>${l}</option>`).join('')}</select>${!CLOSED.includes(st)&&!SENT.includes(st)?`<button class="btn ghost" data-act="snooze:${esc(j.id)}">Snooze</button>`:''}`;
   d.innerHTML=`<div class="dhead"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="co">${esc(j.company)}${safe(j.url)?` <a href="${esc(safe(j.url))}" target="_blank" rel="noopener" class="faint">See posting</a>`:''}</div><h2>${esc(j.title)}</h2><div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${s!=null&&S.tab!=='overview'?`<span class="tag ${s>=80?'acc':''}">Score ${s}</span>`:''}${payTag(j)}<span class="tag">${esc(STAGE[st]||st)}</span>${j.family?`<span class="tag">${esc(FAMILY[j.family]||j.family)}</span>`:''}</div></div><button class="x" data-act="close" aria-label="Close">×</button></div>
   <div class="tabs" role="tablist" aria-label="Job sections">${tabs.map(([k,l])=>`<button class="tab" role="tab" id="section-${k}" aria-controls="jobPanel" tabindex="${S.tab===k?0:-1}" aria-selected="${S.tab===k}" data-act="tab:${k}">${l}</button>`).join('')}</div></div>
   <div class="dbody" id="jobPanel" role="tabpanel" tabindex="0" aria-labelledby="section-${S.tab}">${body}</div><div class="dfoot">${foot}</div>`;
   reopen(d,folds);
+
+  const meter=d.querySelector('.hyro-progress i');
+  if(before&&meter&&before!==meter.style.width&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    meter.animate?.([{width:before},{width:meter.style.width}],{duration:270,easing:'ease-out'});
+  }
   d.querySelector('.dbody').scrollTop=offset||0;
+  advancePath(d,priorStep,oldRect);
   const tab=d.querySelector('[aria-selected=true]');
   if(tab)d.querySelector('.tabs').scrollLeft=tab.offsetLeft-18;
   if(focused){
@@ -769,7 +920,12 @@ async function backup(){location.href='/api/account/export'}
 
 /* ---------- render + events ---------- */
 function render(){renderNav();const v=$('#view');
-  if(!S.ready||!S.profile){v.innerHTML=S.noDb?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro can't reach your data here</p><p style="margin:0">Check your connection and reload. If it keeps happening, sign out and back in.</p></div>`:S.err?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Still connecting…</p><p style="margin:0">${esc(S.err)}</p></div>`:S.ready&&!S.profile?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro is being set up</p><p style="margin:0">Your account is ready. Finish setup to start.</p></div>`:'<div class="decision" role="status"><div class="eyebrow">Hyro</div><h2>Opening your job queue…</h2></div>';return}
+  if(!S.ready&&!S.noDb&&!S.err)return;
+  if(finishLaunch){
+    finishLaunch(!S.ready||!S.profile);
+    finishLaunch=null;
+  }
+  if(!S.ready||!S.profile){v.innerHTML=S.noDb?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro can't reach your data here</p><p style="margin:0">Check your connection and reload. If it keeps happening, sign out and back in.</p></div>`:S.err?`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Still connecting…</p><p style="margin:0">${esc(S.err)}</p></div>`:`<div class="empty"><p style="color:var(--ink);font-weight:600;margin:0 0 6px">Hyro is being set up</p><p style="margin:0">Your account is ready. Finish setup to start.</p></div>`;return}
   if(S.view==='home'){if(!v.querySelector('[data-view=home]')){v.innerHTML=homeShell();if(S.draft){compose();$('#qa').value=S.draft;S.draft=''}}homeDyn()}
   else if(S.view==='pipeline'){if(!v.querySelector('[data-view=pipeline]'))v.innerHTML=pipeShell();pipeDyn()}
   else if(S.view==='network'){if(!v.querySelector('[data-view=network]'))v.innerHTML=netShell();netDyn()}
@@ -872,7 +1028,11 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-go],
   }});
 document.addEventListener('change',async e=>{const t=e.target;
   if(t.dataset.stage){const id=t.dataset.stage,v=t.value,j=S.jobs.get(id);const patch={stage:v};if(SENT.includes(v)&&!j.appliedAt){openEvidence(id);t.value=j.stage;return}
-    if(INTV.includes(v))patch.nextStep='Prepare for the interview';await saveJob(id,patch,`Status → ${STAGE[v]}`);log(`${j.company}: ${STAGE[v]}`,'you',id);toast('Status updated');t.blur()}
+    if(INTV.includes(v))patch.nextStep='Prepare for the interview';
+    if(!await saveJob(id,patch,`Status → ${STAGE[v]}`)){t.value=j.stage;return}
+    log(`${j.company}: ${STAGE[v]}`,'you',id);
+    if(!Object.hasOwn(milestoneCopy,v))toast('Status updated');
+    t.blur();schedule()}
   if(t.dataset.cstat){const id=t.dataset.cstat;t.blur();await saveContact(id,{status:t.value,...(t.value==='Request sent'?{sentOn:today(),nextStep:'Check if they accepted',nextDate:addDays(today(),5)}:{}),_event:{kind:'status',text:'Marked as '+t.value}});toast('Updated');schedule()}
   if(t.id==='impfile'){importBackup(t.files[0]);t.value='';return}
   if(t.id==='qaimg'){const f=[...t.files].filter(x=>x.type.startsWith('image/')).slice(0,3);S.img.home=f;$('#imgn').textContent=f.length?f.length+' attached':'Screenshot';t.value=''}});
@@ -922,7 +1082,7 @@ const t_claude=j=>fillWithHyro(j.id);
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
 
 /* ---------- boot ---------- */
-async function start(d){if(d?.view&&d.view!=='focus')S.view=d.view;
+async function start(d){finishLaunch=beginLaunch();if(d?.view&&d.view!=='focus')S.view=d.view;
   const h=location.hash.slice(1);if(VIEWS.some(v=>v[0]===h)||h==='focus')S.view=h;render();
   const lt=setTimeout(()=>{if(!S.ready){S.err='This is taking longer than usual. Your data is safe; it will appear as soon as the connection answers.';render()}},10000);
   db=window.hyroDb;listen();

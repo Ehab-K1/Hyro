@@ -619,3 +619,63 @@ span.cover{cursor:default!important}
  .pipe td:nth-child(4),.pipe td:nth-child(6){display:none}
  .pipe .rowLink{min-height:0}
 }
+
+/* 03A. Only the dot moves at launch. The page renders underneath the launch layer. */
+.brand .hyro-word{display:block;color:light-dark(#0b3026,#fcf9ed);flex:none}
+.side .brand .hyro-word{width:92px;height:46px}
+.side .brand{min-height:44px}
+@media(max-width:860px){.side .brand .hyro-word{width:78px;height:40px}}
+.hyro-opening{
+  position:fixed;inset:0;z-index:70;display:grid;justify-items:center;align-content:center;
+  gap:24px;background:var(--bg);color:var(--ink);pointer-events:auto;
+}
+.hyro-opening .hyro-word{position:relative;z-index:1;overflow:visible;transform-origin:0 0}
+.hyro-opening.hyro-settling{background:transparent;transition:background-color .22s .38s ease}
+.hyro-settling :is(.hyro-rail,span){opacity:0;transition:opacity .16s ease}
+.hyro-opening .hyro-word{width:min(250px,70vw);height:auto}
+.hyro-rail{height:6px;border-radius:6px;background:var(--line);position:relative}
+.hyro-rail i{display:block;height:100%;border-radius:inherit;position:relative;background:#ff692b}
+.hyro-rail i::after{content:"";position:absolute;right:-7px;top:-4px;width:14px;height:14px;background:#ff692b;border-radius:50%;box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--ink)}
+.hyro-opening .hyro-rail{width:min(170px,47.6vw)}
+.hyro-progress{display:flex;gap:25px;align-items:center;margin:16px 9px;font-variant-numeric:tabular-nums}
+.hyro-progress .hyro-rail{flex:1}
+#hyroMoment{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+.hyro-wipe{position:absolute;inset:0;z-index:2;background:#ff692b}
+.hyro-uncover{background:transparent}
+.hyro-uncover>:not(.hyro-wipe){visibility:hidden}
+.hyro-path{--progress:0%;margin-bottom:18px}
+.hyro-path[data-step="1"]{--progress:33.333%}
+.hyro-path[data-step="2"]{--progress:66.667%}
+.hyro-path[data-step="3"]{--progress:100%}
+.hyro-path ol{display:flex;position:relative;padding:0;margin:0;list-style:none}
+.hyro-path ol::before,.hyro-path ol::after{content:"";position:absolute;top:12px;height:3px;left:12.5%;width:75%;background:var(--line)}
+.hyro-path ol::after{width:calc(var(--progress)*.75);background:#ff692b}
+.hyro-path ol>li{width:25%;display:grid;justify-items:center;gap:5px;position:relative;font-size:13px;color:var(--mute)}
+.hyro-path i{display:grid;place-items:center;align-self:center;width:13px;height:13px;margin:7px 0;border-radius:50%;background:var(--edge);z-index:1;box-shadow:0 0 0 3px var(--bg)}
+.hyro-path [aria-current]{font-weight:750;color:var(--ink)}
+.hyro-path [aria-current] i{width:25px;height:25px;margin:1px 0;background:#ff692b;z-index:2}
+.hyro-path svg{width:20px;height:20px;fill:none;stroke:#0b3026;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.hyro-path p{margin:14px 0 0;font-size:15px}
+.offer-review{margin-top:15px;border-left:4px solid #ff692b;background:light-dark(#fff0de,#392c21);padding:0 14px;border-radius:4px 12px 12px 4px}
+.offer-review summary{font-weight:750;line-height:48px;cursor:pointer}
+.offer-review ul{margin:0;padding:0 0 14px 18px}
+@media(max-width:360px){.hyro-path ol>li{font-size:11px}}
+@media(prefers-reduced-motion:no-preference){
+  .brand .hyro-dot{animation:hyroLand .45s cubic-bezier(.2,.8,.25,1) both}
+  .hyro-opening .hyro-dot{transform-origin:32.14% 88.86%;animation:hyroLand .6s cubic-bezier(.22,.8,.3,1) backwards,hyroScan 1.16s .78s ease-in-out forwards}
+  .hyro-opening:not(.hyro-settling) .hyro-rail{animation:hyroReveal .2s .78s backwards}
+  .hyro-path.advancing :is(p,details){animation:hyroNext .3s .18s both}
+  .hyro-path.advancing svg path{stroke-dasharray:20;animation:hyroCheck .32s .39s both}
+  .hyro-path.advancing ol::after{animation:hyroAdvance .46s cubic-bezier(.2,.7,.2,1)}
+  .hyro-path[data-state="offer"].advancing summary{animation:hyroNext .35s .36s both}
+}
+@keyframes hyroLand{from{transform:translateX(-28%);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes hyroScan{
+  0%{transform:translate(0,0)}
+  30%{transform:translate(-16%,calc(11% + 27px)) scale(.62)}
+  100%{transform:translate(52%,calc(11% + 27px)) scale(.62)}
+}
+@keyframes hyroNext{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes hyroCheck{from{stroke-dashoffset:20}to{stroke-dashoffset:0}}
+@keyframes hyroAdvance{from{width:var(--start,0%)}}
+@keyframes hyroReveal{from{opacity:0}to{opacity:1}}
